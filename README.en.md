@@ -1,0 +1,225 @@
+# zero2
+
+An Android TV launcher written in Kotlin + Compose. A single horizontal row of apps, focus always centered, and a background colour band derived from what you have installed.
+
+[中文](README.md) | **English**
+
+![Android 6.0+](https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin 2.1](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
+![Compose BOM 2024.12](https://img.shields.io/badge/Compose-BOM%202024.12-4285F4)
+![minSdk 23](https://img.shields.io/badge/minSdk-23-lightgrey)
+
+Built to replace the stock launcher on a TV box. Install it, set it as the default Home, then move with the D-pad and press Enter to launch. Latest build: [Releases](https://github.com/tt22yui/zero2/releases).
+
+---
+
+## Features
+
+- **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14× with a white ring and a 10% white fill; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath.
+- **Background as a pure function**: the colour band depends only on the *set* of icon accent colours of installed apps. Usage, ordering and focus never affect it — reorder the list and the background stays pixel-identical.
+- **Real app list**: resolved through `PackageManager`, icons decoded to bitmaps, accent colours sampled on an IO thread. Nothing is hardcoded.
+- **Frecency ordering**: frequently used apps move forward, 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app.
+- **Adaptive icon**: three layers (background / foreground / monochrome), a fallback for API 23–25, and a 320×180 TV banner.
+- **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
+- **Remote and mouse both work**: D-pad to move, Enter to open, hover to focus.
+- **Almost no dependencies**: Compose, core-ktx and coroutines. No leanback — focus handling is written by hand.
+
+## Getting started
+
+### Requirements
+
+| Item | Version |
+| --- | --- |
+| JDK | 17 |
+| Android SDK | `platforms/android-36`, build-tools 35 or 36 |
+| Gradle | not needed, wrapper 8.11.1 ships with the repo |
+
+Keep the SDK path out of the repo — use an environment variable or `local.properties` (both are gitignored):
+
+```bash
+export JAVA_HOME=<JDK 17 dir>
+export ANDROID_HOME=<Android SDK dir>
+# or: echo "sdk.dir=<Android SDK dir>" > local.properties
+```
+
+### Build
+
+```bash
+./gradlew :app:assembleDebug --console=plain
+# output: app/build/outputs/apk/debug/app-debug.apk
+```
+
+The first build downloads the Compose dependencies and will feel slow. `compileSdk = 36` triggers an "untested compileSdk" warning, silenced in `gradle.properties` via `android.suppressUnsupportedCompileSdk=36`.
+
+### Test
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+Two unit tests pin down the invariants most likely to break silently:
+
+- `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
+- `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
+
+### Install
+
+The box needs adb debugging enabled:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# set as the default home (pick one depending on OS version)
+adb shell cmd package set-home-activity com.tiantian.zero2/.MainActivity   # Android 10+
+adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # older
+```
+
+You can also open the app on the TV and choose "Always" when prompted.
+
+> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; the ordering on screen goes with it (frecency is not persisted yet).
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `←` / `→` | Move focus; the row scrolls so the focused tile stays centered |
+| `Enter` / `OK` / `DPAD_CENTER` | Launch the focused app |
+| `MENU` | Shows "action bar not implemented" |
+| Mouse hover / click | Focus / launch |
+
+The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
+
+## Design
+
+Dimensions are defined against a 1920×1080 canvas and converted at runtime with `dpPerDesignPx = screenWidthDp / 1920`. The numbers below are **design pixels**; actual dp = design px × that factor. At 1080p @ 240dpi the factor is 0.667, at 320dpi it is 0.5 — tiles shrink, the proportion of the screen they occupy does not.
+
+| Item | Value |
+| --- | --- |
+| Cell | 272 × 300 (176 icon centered, name in two lines below) |
+| Icon | 176, corner radius 34 |
+| Track padding | 120 on each side |
+| Focus | scale 1.14 + 2px white ring + 10% white fill |
+| Unfocused | dimmed to 0.74 |
+| Label | 32, max two lines, width 236, ellipsized |
+| Edge fade | width 150, `#080A0E` 85% → transparent |
+| Clock / watermark | 92 light at bottom right; watermark 20 at 40% white, version read at runtime |
+| Canvas | `#0D1016` |
+
+### Why the background is a function of the visible app set
+
+The backdrop *is* the character of the device. A home screen whose colour drifts with usage feels unsettling — warm in the morning, teal at night, and the user does not think "how clever", they think "did I swap devices". Ordering may change as a feature; colour must not change as a mood.
+
+Only five events may repaint the background: install, uninstall, hide, unhide, or an app changing its icon accent colour. When the set is unchanged the background is not merely *visually* identical — it is the **same bitmap object**, and not even the fade is replayed.
+
+How it works (`app/src/main/java/com/tiantian/zero2/ui/Backdrop.kt`):
+
+1. Sample one accent colour per icon: 32×32 downsample, drop transparent, near-grey, near-black and near-white pixels, average the rest; fall back to the whole-image average, then to `#2E2E38`.
+2. Lower lightness and cap saturation, keep hue untouched: `L = 0.21`, `S ≤ 0.55`. Scaling HSV's V turns warm colours brown, so HSL's L is scaled instead.
+3. Lay the stops out **sorted by hue** — that is the whole trick behind order independence: any permutation of the list yields the same colour set, hence the same sorted sequence.
+4. **Signature = the hex string of the hue-sorted colours.** An identical signature reuses the previous bitmap; a different one repaints with a 550ms cross-fade.
+
+Pixels are computed at 400×225 (smoothstep transitions, per-segment lift, vertical falloff, additive glow, 10% of `#11141C`), then box-blurred twice and scaled up by 1.12.
+
+**Limit**: hue sorting does not remove every jump. A box full of purple apps gets a purple background — that is its character, not a bug. Sorting only merges "several clashing complementary colours" into "one family with variation".
+
+### Icon
+
+The icon is the launcher in miniature: dark field, one colour band, a row of plain white rounded tiles, and a focus ring. The tiles are always pure white, never tinted with each app's brand colour — a snapshot records shapes and positions, not palettes.
+
+| Layer | File | Contents |
+| --- | --- | --- |
+| background | `drawable/ic_launcher_background.xml` | Dark field + band (y 40..72, 55% opacity, full width) |
+| foreground | `drawable/ic_launcher_foreground.xml` | Four 13.5×13.5 tiles + ring around the second |
+| monochrome | `drawable/ic_launcher_monochrome.xml` | Tiles and ring only (API 33+ themed icons) |
+
+Two things to get right:
+
+- **No vector gradient for the band.** `VectorDrawable`'s `<gradient>` needs API 24+, and `minSdk` here is 23 — inflation fails on a 6.0 box and the icon goes blank. Use `layer-list` + `<shape><gradient>` (`GradientDrawable` since API 1).
+- **Define the geometry once.** The API 23–25 fallback icon reuses the foreground layer via `<item android:drawable="@drawable/ic_launcher_foreground"/>` instead of redrawing coordinates.
+
+All tiles sit inside the 66dp safe zone, so no OEM mask can clip them. The cost: four tiles in 66dp leave 13.5dp each, which at 24px necessarily blurs into a dashed line — a physical limit of having four tiles, not a drawing mistake. On TV the icon renders at 48dp and up, where it is fine.
+
+The banner `drawable/tv_banner.xml` is 320×180 and recomposed to 5 tiles with the ring on the centre one: four tiles would occupy only the middle 41% of a 320-wide banner and leave a third empty on each side. Vector drawables cannot render text, so the app name is left to the launcher.
+
+## Release and signing
+
+The debug build uses the SDK-generated keystore, which **differs on every machine** — a package built elsewhere will not install over yours without uninstalling first. Signing your own build is required for distribution.
+
+Two pieces, neither tracked:
+
+| Item | Location | Note |
+| --- | --- | --- |
+| `*.jks` keystore | outside the repo | Private key. **Lose it and this package name can never be upgraded again** |
+| `keystore.properties` | repo root (gitignored) | `storeFile` / `storePassword` / `keyAlias` / `keyPassword` |
+
+```bash
+keytool -genkeypair -v -keystore zero2-release.jks -storetype PKCS12 \
+  -alias zero2 -keyalg RSA -keysize 2048 -validity 36500 \
+  -dname "CN=zero2, OU=AndroidTV, O=zero2, C=CN"
+
+./gradlew :app:assembleRelease
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+`validity 36500` is 100 years — app stores require a validity far in the future, so do not shorten it.
+
+**A missing `keystore.properties` does not fail `assembleRelease`**; it just produces an unsigned APK, so a fresh clone and CI both keep working.
+
+Pushing a `vX.Y.Z` tag runs GitHub Actions: unit tests → build → `apksigner` verification → rename to `zero2-<versionName>.apk` → upload to the Release. A manual run only produces an artifact and publishes nothing. The rename lives in the workflow rather than Gradle because AGP 8.9's `VariantOutput` exposes no `outputFileName`; a local `assembleRelease` still emits `app-release.apk`, which is expected.
+
+## Project layout
+
+```
+zero2/
+├── AGENTS.md                    # entry point for AI coding agents: red lines, commit style, lessons
+├── ai/skills/release.md         # release (version bump) procedure
+├── app/
+│   ├── build.gradle.kts         # com.tiantian.zero2 / minSdk 23 / targetSdk 34 / compileSdk 36
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── res/             # three icon layers + fallback + banner + strings/themes/colors
+│       │   └── java/com/tiantian/zero2/
+│       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
+│       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling
+│       │       └── ui/
+│       │           ├── Theme.kt           # design tokens and screen-width scaling
+│       │           ├── Backdrop.kt        # stops / hue sort / signature / drawing + fade
+│       │           ├── HomeRow.kt         # single row + focus + scroll + edge fades
+│       │           └── Frecency.kt        # ordering (14-day half-life)
+│       └── test/                # BackdropArtTest / TokensTest
+├── .github/workflows/release.yml
+├── settings.gradle.kts          # single module
+├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
+└── gradle/ gradlew gradlew.bat
+```
+
+The design prototypes live in `prototype/` (single-file HTML, open them directly in a browser) and are **not tracked** — a clone contains code only, which is why every value worth keeping is written down in this README or in the code.
+
+## Known limitations
+
+- **No open animation**: Enter calls `startActivity` directly; there is no shared-element flight from the tile to the screen center.
+- **Frecency is not persisted**: a killed process resets the order to pinyin. The API is already shaped for persistence.
+- **No action bar**: pin / hide / uninstall / add are not implemented; `MENU` only prints a notice.
+- **Focus is a single focus node with a self-computed index**, not one `focusable()` per tile. That keeps the D-pad feel predictable, at the cost of Compose's default focus search and per-item accessibility semantics.
+- **Background bitmap is generated on the main thread**: 400×225 per-pixel work plus two blur passes, roughly 7 ms; the repaint triggered by an install may drop a frame on weak hardware.
+- **The row recomposes every frame while scrolling**: the edge fades read `scroll.value` during composition, so a 360 ms scroll re-runs every `AppCell`. The prime suspect for janky scrolling on weak boxes; not yet confirmed on a device.
+- Only the first launcher activity per package is used; names are limited to two lines; layout assumes 16:9.
+
+## Roadmap
+
+| # | Item | Note |
+| --- | --- | --- |
+| 1 | Open animation | Measure the tile, fly the icon to screen center, then `startActivity` |
+| 2 | Persist frecency | Store `records` in SharedPreferences as `pkg → score\|lastUsedMs\|launches` |
+| 3 | Action bar | Pin / hide / uninstall / add; hiding changes the visible set, so repainting is expected |
+| 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
+| 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |
+| 6 | Launch on boot | `HOME` is declared; add `BOOT_COMPLETED` to pre-warm colours |
+| 7 | In-app updates | Self-hosted channel; define the manifest format and signature check first |
+| 8 | Move background generation off the main thread | `produceState` + `Dispatchers.Default`, mind the fade timing and first frame |
+| 9 | No recomposition while scrolling | Read the animation value in the draw phase; memoize `AppCell` lambdas; give `AppEntry` a stable `equals` |
+
+## License
+
+No license file is provided yet.
