@@ -1,0 +1,45 @@
+# Gradle
+.gradle/
+build/
+*.hprof
+
+# 本机 SDK 路径
+local.properties
+
+# Android 产物
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# AI 工作目录：笔记、会话记录，不属于产品
+.workbuddy/
+
+# 配色实验脚本与产物：只用来算过参数，App 不依赖（README 末尾有说明）
+_band.mjs
+_band.svg
+_c.mjs
+_h.mjs
+_css.mjs
+
+# release 签名：keystore 本体放在仓库外，仓库里这份是它的钥匙串。
+# 两者都不能入库 —— 泄露 keystore 等于任何人都能冒充你发版。
+keystore.properties
+*.jks
+*.keystore
+
+# 设计稿：原型 HTML 与图标对比页，是本机的设计资产，不进仓库。
+# App 不依赖其中任何文件；README 的「设计 token」「图标与横幅」两节已经把
+# 定稿的数值和取值理由写进正文，克隆下来只看 README 也能改代码。
+/prototype/

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标 · 背景层（API 26+）：深底 + 一条色带。
+     色带用 shape gradient 而不是矢量渐变：VectorDrawable 的 <gradient> 要 API 24+，
+     而 GradientDrawable 从 API 1 就有，minSdk 23 才安全。
+     色带 y=40..72、55% 不透明度 —— 和 prototype/icons-snapshot.html 的 D 完全同参。
+     故意让它铺满整宽：外层圆形/圆角遮罩切掉边缘也自然，这是自适应图标的要求。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/canvas" />
+    <item
+        android:bottom="36dp"
+        android:top="40dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:endColor="#8C2FBFA0"
+                android:startColor="#8C3B6BFF"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

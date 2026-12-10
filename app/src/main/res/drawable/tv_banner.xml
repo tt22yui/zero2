@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android TV 启动器横幅（leanback banner）：320×180。
+     底色 + 色带（真渐变，GradientDrawable 从 API 1 就有，不吃 minSdk 23 的亏）
+     + 白块与焦点框（tv_banner_mark.xml，320×180 同一坐标系，1:1 落下）。
+     没有烧字：矢量图里画不了文字，横幅只放图形，应用名由 launcher 自己渲染。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/canvas" />
+    <item
+        android:bottom="48dp"
+        android:top="48dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:endColor="#8C2FBFA0"
+                android:startColor="#8C3B6BFF"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/tv_banner_mark" />
+</layer-list>

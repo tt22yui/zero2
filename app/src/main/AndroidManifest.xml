@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 电视上没有触摸屏，声明 required=false 才能在商店/安装器眼里合法 -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <!-- 包可见性（targetSdk 30+ 生效）：不声明这一段，queryIntentActivities
+         在还不是默认桌面时只能看到 0~3 个应用，用户就永远没机会把本应用设成默认桌面。
+         这里只要 launcher 入口，越窄越好。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/tv_banner"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Zero2">
+
+        <!-- icon / banner 在 activity 层再写一遍：ATV 原生 launcher 会回落到 application
+             层，但部分第三方 TV 桌面和盒子商店只读 leanback-launchable-activity 这一层，
+             缺了就会显示灰块或把图标拉伸成 banner。两处都留，各自取各自需要的。 -->
+        <activity
+            android:name=".MainActivity"
+            android:banner="@drawable/tv_banner"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Zero2">
+
+            <!-- 能被选为默认桌面：MAIN + HOME + DEFAULT -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- 也想出现在 Android TV 的启动器列表里，方便第一次设置默认桌面 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 图标回落层（API 23~25，没有自适应图标）：自己画一张完整方图。
+     圆角 24dp 的深底 + 同一条色带 + 同一个前景矢量，
+     和 v26 的版本共用 `ic_launcher_foreground`，几何只有一份，不会两版分叉。
+     色带 y=40..72 落在直边段内，不需要再裁圆角。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="@color/canvas" />
+        </shape>
+    </item>
+    <item
+        android:bottom="36dp"
+        android:top="40dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:endColor="#8C2FBFA0"
+                android:startColor="#8C3B6BFF"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>

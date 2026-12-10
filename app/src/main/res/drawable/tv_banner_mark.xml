@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV 横幅（leanback banner）· 图形部分：320×180 横向版式。
+     和图标同一套尺寸关系，但按 16:9 重排 —— 图标是 4 块，横幅是 5 块：
+     4 块在 320 宽里只占中间 41%，两边各空出三分之一，构图散；
+     5 块 + 焦点框落在正中，左右对称，重心稳。「一排图块、一个在选中」这个
+     语义不变，块数不是身份，排布才是。
+       色带 y=48..132（占高度 47%，由 tv_banner.xml 铺满整宽）
+       五块 34×34、圆角 9.5、y=74、x 依次 47 / 95 / 143 / 191 / 239（间距 14）
+       焦点框 51.6×51.6、圆角 17.5、描边 6.6，圈住正中那块（120° 对称，中心 x=160）
+     本文件只画白块和焦点框，底色与色带在 tv_banner.xml 的 layer-list 里。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <group android:translateX="0">
+        <path
+            android:fillColor="#EBFFFFFF"
+            android:pathData="M56.5,74h15a9.5,9.5 0 0 1 9.5,9.5v15a9.5,9.5 0 0 1 -9.5,9.5h-15a9.5,9.5 0 0 1 -9.5,-9.5v-15a9.5,9.5 0 0 1 9.5,-9.5z" />
+    </group>
+    <group android:translateX="48">
+        <path
+            android:fillColor="#EBFFFFFF"
+            android:pathData="M56.5,74h15a9.5,9.5 0 0 1 9.5,9.5v15a9.5,9.5 0 0 1 -9.5,9.5h-15a9.5,9.5 0 0 1 -9.5,-9.5v-15a9.5,9.5 0 0 1 9.5,-9.5z" />
+    </group>
+    <group android:translateX="96">
+        <path
+            android:fillColor="#EBFFFFFF"
+            android:pathData="M56.5,74h15a9.5,9.5 0 0 1 9.5,9.5v15a9.5,9.5 0 0 1 -9.5,9.5h-15a9.5,9.5 0 0 1 -9.5,-9.5v-15a9.5,9.5 0 0 1 9.5,-9.5z" />
+    </group>
+    <group android:translateX="144">
+        <path
+            android:fillColor="#EBFFFFFF"
+            android:pathData="M56.5,74h15a9.5,9.5 0 0 1 9.5,9.5v15a9.5,9.5 0 0 1 -9.5,9.5h-15a9.5,9.5 0 0 1 -9.5,-9.5v-15a9.5,9.5 0 0 1 9.5,-9.5z" />
+    </group>
+    <group android:translateX="192">
+        <path
+            android:fillColor="#EBFFFFFF"
+            android:pathData="M56.5,74h15a9.5,9.5 0 0 1 9.5,9.5v15a9.5,9.5 0 0 1 -9.5,9.5h-15a9.5,9.5 0 0 1 -9.5,-9.5v-15a9.5,9.5 0 0 1 9.5,-9.5z" />
+    </group>
+
+    <!-- 焦点框：圈住正中那块，中心与横幅中心（160,90）重合 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M151.7,65.2h16.6a17.5,17.5 0 0 1 17.5,17.5v16.6a17.5,17.5 0 0 1 -17.5,17.5h-16.6a17.5,17.5 0 0 1 -17.5,-17.5v-16.6a17.5,17.5 0 0 1 17.5,-17.5z"
+        android:strokeColor="#EBFFFFFF"
+        android:strokeWidth="6.6" />
+</vector>

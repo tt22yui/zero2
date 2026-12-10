@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 刻意用系统主题：不引 appcompat，桌面壳层只有 Compose 一个 UI 体系。
+         Fullscreen 去掉状态栏/标题栏，windowBackground 用画布底色，
+         避免 Compose 第一帧之前闪一下白底。 -->
+    <style name="Theme.Zero2" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorBackground">@color/canvas</item>
+    </style>
+</resources>

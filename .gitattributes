@@ -1,0 +1,13 @@
+# 换行符：仓库内一律 LF，只有 Windows 批处理例外
+# 不写这一行，Windows 的 core.autocrlf 会把 gradlew 存成 CRLF，
+# 之后在 macOS / Linux 克隆出来 ./gradlew 会直接报 `\r: command not found`。
+* text=auto eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+
+# 二进制：不要让 git 做文本转换或 diff
+*.jar binary
+*.apk binary
+*.png binary
+*.jpg binary
+*.webp binary

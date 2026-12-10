@@ -1,0 +1,327 @@
+package com.tiantian.zero2
+
+import android.content.ActivityNotFoundException
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.tiantian.zero2.data.AppEntry
+import com.tiantian.zero2.data.InstalledApps
+import com.tiantian.zero2.ui.Backdrop
+import com.tiantian.zero2.ui.Frecency
+import com.tiantian.zero2.ui.HomeRow
+import com.tiantian.zero2.ui.LocalTokens
+import com.tiantian.zero2.ui.Tokens
+import java.util.Calendar
+
+/**
+ * 桌面本体。
+ *
+ * 生命周期与排序有一个刻意的耦合：**只有「回到桌面」才重排**。
+ * [onResume] 里把 [reloadSignal] 加一，Compose 侧据此重新读应用列表并重排；
+ * 打开应用的那一刻只更新 frecency 分数，画面顺序一动不动 —— 原型里那条
+ * 「别在眼前重排」就是这么落下来的。
+ */
+class MainActivity : ComponentActivity() {
+
+    private val reloadSignal = mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            // 尺寸换算系数只跟「屏宽多少 dp」有关，与 dpi 无关：
+            // 1080p@240dpi → 1280dp → 0.667（等于原来的 ÷1.5）；1080p@320dpi → 960dp → 0.5。
+            // 屏宽一变（换分辨率 / 4:3 盒子 / 分屏），token 跟着重算。
+            val screenWidthDp = LocalConfiguration.current.screenWidthDp
+            val tokens = remember(screenWidthDp) { Tokens.forScreenWidthDp(screenWidthDp) }
+            CompositionLocalProvider(LocalTokens provides tokens) {
+                HomeScreen(reloadSignal = reloadSignal.intValue)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从别的应用回来、或首次进入：重新扫一遍应用列表（装/卸应用也就自然反映出来）
+        reloadSignal.intValue += 1
+    }
+}
+
+/** 一个提示最多挂多久 */
+private const val HINT_MS = 2200L
+
+@Composable
+private fun HomeScreen(reloadSignal: Int) {
+    val context = LocalContext.current
+    val tokens = LocalTokens.current
+    val frecency = remember { Frecency() }
+
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var loaded by remember { mutableStateOf(false) }
+    var orderVersion by remember { mutableIntStateOf(0) }
+    var focusedPackage by remember { mutableStateOf<String?>(null) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    // 同一句文案连着触发两次时 key 不变，LaunchedEffect 不会重启、计时器就偷懒了。
+    // 用一个自增 nonce 让「每次提示」都是一次新事件。
+    var hintNonce by remember { mutableIntStateOf(0) }
+    val showHint: (String) -> Unit = { message ->
+        hint = message
+        hintNonce += 1
+    }
+
+    // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）
+    LaunchedEffect(reloadSignal) {
+        val list = try {
+            InstalledApps.load(context)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        apps = list
+        loaded = true
+        orderVersion++
+    }
+
+    // 排序：frecency 降序，同分按拼音，再同按包名
+    val ordered = remember(apps, orderVersion) { frecency.order(apps) }
+
+    // 背景的输入只有「可见应用的主色」，与顺序无关；这里 memo 一下避免每帧重算色标
+    val accents = remember(ordered) { ordered.map { it.accent } }
+
+    val focusIndex = remember(ordered, focusedPackage) {
+        val index = ordered.indexOfFirst { it.packageName == focusedPackage }
+        if (index >= 0) index else 0
+    }
+
+    // 重排之后把焦点还给「同一个应用」；焦点原本那个应用被卸载了才回到第一个
+    LaunchedEffect(ordered) {
+        if (ordered.isNotEmpty() && ordered.none { it.packageName == focusedPackage }) {
+            focusedPackage = ordered.first().packageName
+        }
+    }
+
+    val move: (Int) -> Unit = { delta ->
+        if (ordered.isNotEmpty()) {
+            val next = (focusIndex + delta).coerceIn(0, ordered.size - 1)
+            focusedPackage = ordered[next].packageName
+        }
+    }
+
+    // 打开应用：参数是 AppEntry 而不是下标，重排/卸载都不会让「打开」打错人
+    val launchEntry: (AppEntry) -> Unit = { entry ->
+        val intent = entry.launchIntent
+        if (intent == null) {
+            showHint("打不开：${entry.label}")
+        } else {
+            try {
+                context.startActivity(intent)
+                // 一次打开 = 一次使用。这里只记分，不重排（重排发生在回到桌面的 onResume）
+                frecency.record(entry.packageName)
+            } catch (e: ActivityNotFoundException) {
+                showHint("打不开：${entry.label}")
+            } catch (e: SecurityException) {
+                showHint("没有权限打开：${entry.label}")
+            } catch (e: Exception) {
+                showHint("打不开：${entry.label}（${e.javaClass.simpleName}）")
+            }
+        }
+    }
+
+    val launchFocused: () -> Unit = {
+        val entry = ordered.getOrNull(focusIndex)
+        if (entry == null) {
+            showHint("没有可启动的应用")
+        } else {
+            launchEntry(entry)
+        }
+    }
+
+    LaunchedEffect(hint, hintNonce) {
+        if (hint != null) {
+            kotlinx.coroutines.delay(HINT_MS)
+            hint = null
+        }
+    }
+
+    val focusRequester = remember { FocusRequester() }
+    // 抢焦点的正确时机是「布局完成之后」：LaunchedEffect 在首帧有可能早于节点附着，
+    // 那样 requestFocus 会抛 IllegalStateException，遥控器就再也不响应了。
+    // 屏幕里没有别的可聚焦控件，焦点拿到一次就不会丢，所以只需要拿一次。
+    var focusTaken by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Tokens.canvasBackground)
+            .onGloballyPositioned {
+                if (!focusTaken) {
+                    focusTaken = true
+                    runCatching { focusRequester.requestFocus() }
+                }
+            }
+            .focusRequester(focusRequester)
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        move(-1)
+                        true
+                    }
+
+                    Key.DirectionRight -> {
+                        move(1)
+                        true
+                    }
+
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        launchFocused()
+                        true
+                    }
+
+                    Key.Menu -> {
+                        showHint("操作栏未实现（见 README 路线图）")
+                        true
+                    }
+
+                    else -> false
+                }
+            }
+            .focusable(),
+    ) {
+        // 背景 = 你装了什么
+        Backdrop(accents = accents, modifier = Modifier.fillMaxSize())
+
+        // 横向单排
+        HomeRow(
+            apps = ordered,
+            focusIndex = focusIndex,
+            onFocusChange = { entry -> focusedPackage = entry.packageName },
+            onLaunch = launchEntry,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // 加载中 / 一个应用都没有：别让屏幕看着像挂了
+        if (!loaded || ordered.isEmpty()) {
+            Text(
+                text = if (!loaded) "正在读取应用…" else "没有找到可启动的应用",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = tokens.hintFontSize,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        ClockOverlay(Modifier.fillMaxSize())
+
+        if (hint != null) {
+            Text(
+                text = hint.orEmpty(),
+                color = Color.White,
+                fontSize = tokens.hintFontSize,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = tokens.hintBottom)
+                    .background(Color(0xFF12141A).copy(alpha = 0.92f), tokens.cellShape)
+                    .padding(
+                        horizontal = tokens.hintPaddingH,
+                        vertical = tokens.hintPaddingV,
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * 右下角：时钟 + 日期，以及版本水印。
+ *
+ * 两块各自锚在原型里的位置上（时钟底 112px、水印底 62px），所以不能塞进同一个 Column：
+ * 那样水印的位置会把整块往上顶。版本号运行期从 PackageManager 读，不写死。
+ */
+@Composable
+private fun ClockOverlay(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val tokens = LocalTokens.current
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Calendar.getInstance()
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+    val versionName = remember {
+        try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    val hour = now.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
+    val minute = now.get(Calendar.MINUTE).toString().padStart(2, '0')
+    val year = now.get(Calendar.YEAR)
+    val month = now.get(Calendar.MONTH) + 1
+    val day = now.get(Calendar.DAY_OF_MONTH)
+    val weekday = WEEK_CN[now.get(Calendar.DAY_OF_WEEK) - 1]
+
+    Box(modifier) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = tokens.clockRight, bottom = tokens.clockBottom),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(
+                text = "$hour:$minute",
+                color = Color.White,
+                fontSize = tokens.clockFontSize,
+                fontWeight = FontWeight.Light,
+                letterSpacing = tokens.clockFontSpacing,
+            )
+            Text(
+                text = "${year}年${month}月${day}日 周$weekday",
+                color = Color.White.copy(alpha = 0.58f),
+                fontSize = tokens.clockDateFontSize,
+                modifier = Modifier.padding(top = tokens.clockDateSpacing),
+            )
+        }
+        Text(
+            text = "zero2 · v$versionName · 原型 V1",
+            color = Color.White.copy(alpha = Tokens.WATERMARK_ALPHA),
+            fontSize = tokens.watermarkFontSize,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = tokens.watermarkRight, bottom = tokens.watermarkBottom),
+        )
+    }
+}
+
+private val WEEK_CN = charArrayOf('日', '一', '二', '三', '四', '五', '六')
