@@ -83,9 +83,13 @@ You can also open the app on the TV and choose "Always" when prompted.
 | Key | Action |
 | --- | --- |
 | `←` / `→` | Move focus; the row scrolls so the focused tile stays centered |
-| `Enter` / `OK` / `DPAD_CENTER` | Launch the focused app |
+| `↑` | Move focus to the settings button in the top-right corner |
+| `↓` | Move focus from the settings button back to the app row |
+| `Enter` / `OK` / `DPAD_CENTER` | Launch the focused app; open system settings when the settings button has focus |
 | `MENU` | Shows "action bar not implemented" |
-| Mouse hover / click | Focus / launch |
+| Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
+
+The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
 

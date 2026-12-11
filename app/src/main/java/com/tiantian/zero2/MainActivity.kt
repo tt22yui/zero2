@@ -1,15 +1,24 @@
 package com.tiantian.zero2
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,16 +33,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.InstalledApps
 import com.tiantian.zero2.ui.Backdrop
@@ -96,6 +110,21 @@ private fun HomeScreen(reloadSignal: Int) {
     val showHint: (String) -> Unit = { message ->
         hint = message
         hintNonce += 1
+    }
+
+    // 焦点落在应用行还是右上角设置按钮。单一焦点节点不变，这里只记「行/设置」两档：
+    // 上键去设置、下键回应用行；在设置上按 Enter 打开系统设置，左右键仍走应用行。
+    var settingsFocused by remember { mutableStateOf(false) }
+    val openSettings: () -> Unit = {
+        try {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (e: ActivityNotFoundException) {
+            showHint("这台设备没有系统设置页面")
+        } catch (e: SecurityException) {
+            showHint("没有权限打开系统设置")
+        } catch (e: Exception) {
+            showHint("打不开系统设置（${e.javaClass.simpleName}）")
+        }
     }
 
     // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）
@@ -191,6 +220,16 @@ private fun HomeScreen(reloadSignal: Int) {
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
+                    Key.DirectionUp -> {
+                        settingsFocused = true
+                        true
+                    }
+
+                    Key.DirectionDown -> {
+                        settingsFocused = false
+                        true
+                    }
+
                     Key.DirectionLeft -> {
                         move(-1)
                         true
@@ -202,7 +241,7 @@ private fun HomeScreen(reloadSignal: Int) {
                     }
 
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        launchFocused()
+                        if (settingsFocused) openSettings() else launchFocused()
                         true
                     }
 
@@ -241,6 +280,16 @@ private fun HomeScreen(reloadSignal: Int) {
 
         ClockOverlay(Modifier.fillMaxSize())
 
+        // 右上角设置按钮：焦点态与应用格同款（放大 + 白描边 + 10% 白底）
+        SettingsButton(
+            focused = settingsFocused,
+            onClick = openSettings,
+            onFocus = { settingsFocused = true },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
+        )
+
         if (hint != null) {
             Text(
                 text = hint.orEmpty(),
@@ -256,6 +305,84 @@ private fun HomeScreen(reloadSignal: Int) {
                     ),
             )
         }
+    }
+}
+
+/**
+ * 右上角设置按钮。
+ *
+ * 视觉复用 [Tokens] 的焦点约定：拿到焦点放大 [Tokens.FOCUS_SCALE]、白描边、10% 白底，
+ * 失焦压暗到 [Tokens.UNFOCUSED_ALPHA]——和应用格是同一套语言，不另造样式。
+ *
+ * 鼠标悬停即聚焦、点击直达；遥控器走 [HomeScreen] 的上下键切换焦点区，这里只负责画和手势。
+ */
+@Composable
+private fun SettingsButton(
+    focused: Boolean,
+    onClick: () -> Unit,
+    onFocus: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val scale by animateFloatAsState(
+        targetValue = if (focused) Tokens.FOCUS_SCALE else 1f,
+        animationSpec = tween(200, easing = CubicBezierEasing(0.2f, 0.7f, 0.3f, 1f)),
+        label = "settingsScale",
+    )
+    val plateAlpha by animateFloatAsState(
+        targetValue = if (focused) Tokens.FOCUS_PLATE_ALPHA else 0f,
+        animationSpec = tween(160),
+        label = "settingsPlate",
+    )
+    val borderAlpha by animateFloatAsState(
+        targetValue = if (focused) Tokens.FOCUS_BORDER_ALPHA else 0f,
+        animationSpec = tween(160),
+        label = "settingsBorder",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else Tokens.UNFOCUSED_ALPHA,
+        animationSpec = tween(240),
+        label = "settingsAlpha",
+    )
+
+    Box(
+        modifier = modifier
+            .size(tokens.settingsButtonSize)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onClick() })
+            }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        if (awaitPointerEvent().type == PointerEventType.Enter) onFocus()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 焦点底（内容之下）
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Color.White.copy(alpha = plateAlpha), tokens.settingsShape),
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_settings),
+            contentDescription = "系统设置",
+            tint = Color.White.copy(alpha = contentAlpha),
+            modifier = Modifier.size(tokens.settingsIconSize),
+        )
+        // 焦点描边（内容之上）
+        Box(
+            Modifier
+                .matchParentSize()
+                .border(
+                    tokens.focusBorder,
+                    Color.White.copy(alpha = borderAlpha),
+                    tokens.settingsShape,
+                ),
+        )
     }
 }
 

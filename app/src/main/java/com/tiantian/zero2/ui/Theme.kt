@@ -82,6 +82,18 @@ data class Tokens(val dpPerDesignPx: Float) {
     val watermarkRight = dp(112f)
     val watermarkBottom = dp(62f)
 
+    /* --------------------------------------------------------------- 设置按钮 */
+
+    /** 右上角设置按钮：方框 76、齿轮 40、圆角 22 */
+    val settingsButtonSize = dp(76f)
+    val settingsIconSize = dp(40f)
+    val settingsCorner = dp(22f)
+    val settingsShape = RoundedCornerShape(settingsCorner)
+
+    /** 距顶 56、距右 64：与右下角的时钟同侧但上下分离，互不遮挡 */
+    val settingsTop = dp(56f)
+    val settingsEnd = dp(64f)
+
     /** 提示条（空列表 / 打不开应用时用它说话） */
     val hintFontSize = sp(26f)
     val hintPaddingH = dp(34f)
