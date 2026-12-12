@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -51,7 +52,7 @@ object InstalledApps {
     private val FALLBACK_ACCENT = 0xFF2E2E38.toInt()
 
     /**
-     * 查询所有带 launcher 入口的应用，过滤掉自己。
+     * 查询所有带 launcher 入口的应用，过滤掉自己，以及**齿轮已经能直达的那个设置**。
      *
      * 用 [Intent.CATEGORY_LAUNCHER] 而不是 LEANBACK_LAUNCHER：老盒子上电视应用
      * 不一定声明 leanback 分类，但一定有 launcher 入口；只要能在电视上点开，
@@ -59,6 +60,7 @@ object InstalledApps {
      */
     suspend fun load(context: Context): List<AppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
+        val nativeSettings = nativeSettingsPackage(pm)
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = try {
             @Suppress("DEPRECATION")
@@ -74,6 +76,7 @@ object InstalledApps {
             val appInfo = activityInfo.applicationInfo ?: continue
             val pkg = appInfo.packageName ?: continue
             if (pkg == context.packageName) continue
+            if (pkg == nativeSettings) continue
             if (!seen.add(pkg)) continue
 
             val label = try {
@@ -97,6 +100,21 @@ object InstalledApps {
             )
         }
         result
+    }
+
+    /**
+     * 齿轮（右上角）打开的那个设置包。
+     *
+     * 桌面上不需要第二个同名入口，所以按 `ACTION_SETTINGS` 的解析结果剔掉 ——
+     * **只剔这一个**：这台盒子同时装着 AOSP 原生的 `com.android.settings` 与
+     * TV 版的 `com.android.tv.settings`，后者是独立入口，保留在桌面上。
+     * 按解析结果而不是写死包名，厂商改了设置包的名字也不会漏。
+     */
+    private fun nativeSettingsPackage(pm: PackageManager): String? = try {
+        @Suppress("DEPRECATION")
+        pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName
+    } catch (e: Exception) {
+        null
     }
 
     /**

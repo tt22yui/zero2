@@ -90,9 +90,11 @@ You can also open the app on the TV and choose "Always" when prompted.
 | Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
 | Mouse right-click / long-press | Open the action menu |
 
-The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers pin / unpin, hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. Inside the menu the arrow keys move between items, `Enter` runs the focused one, and `MENU` / back / left / right close it. Pins and hidden apps are stored in `SharedPreferences` (`zero2_prefs`) and survive a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
+The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers pin / unpin, hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. Pins and hidden apps are stored in `SharedPreferences` (`zero2_prefs`) and survive a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
 The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
+
+The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
 
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
 
@@ -109,6 +111,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Unfocused | dimmed to 0.74 |
 | Label | 32, max two lines, width 236, ellipsized |
 | Edge fade | width 150, `#080A0E` 85% → transparent |
+| Action bar | Top band 152 tall (fading out over another 72); action pills 56 tall, 40 padding each side, 20 between; title at the same size but 55% white |
 | Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
 | Canvas | `#0D1016` |
 
@@ -208,7 +211,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 
 - **No open animation**: Enter calls `startActivity` directly; there is no shared-element flight from the tile to the screen center.
 - **Frecency is not persisted**: a killed process resets the order to pinyin. The API is already shaped for persistence.
-- **The action menu is a plain text list**: no icons and no drag-to-reorder; hidden apps are restored one at a time from "Show hidden".
+- **The action menu is plain text pills**: no icons and no drag-to-reorder; hidden apps are restored one at a time from "Show hidden".
 - **Focus is a single focus node with a self-computed index**, not one `focusable()` per tile. That keeps the D-pad feel predictable, at the cost of Compose's default focus search and per-item accessibility semantics.
 - **Background bitmap is generated on the main thread**: 400×225 per-pixel work plus two blur passes, roughly 7 ms; the repaint triggered by an install may drop a frame on weak hardware.
 - **The row recomposes every frame while scrolling**: the edge fades read `scroll.value` during composition, so a 360 ms scroll re-runs every `AppCell`. The prime suspect for janky scrolling on weak boxes; not yet confirmed on a device.

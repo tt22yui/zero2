@@ -120,29 +120,30 @@ data class Tokens(val dpPerDesignPx: Float) {
     /* --------------------------------------------------------------- 操作栏 */
 
     /**
-     * 操作栏与应用格同一套焦点语言（白 10% 底 + 78% 白描边），只是尺寸小一档：
-     * 宽 400、项高 64、圆角 20（项 12）、字号 28（应用名 32）。
+     * 操作栏是**顶部横条**，不是 PC 那种贴着鼠标的下拉框。
+     *
+     * 电视的取用方式是遥控器 + 距离，顶部是视线最容易落到的位置，底部离人最远；
+     * 而且横向排开正好对上左右键，不用先「往下找」。所以它占住顶部一条带：
+     * 左边一行灰字说明这是对谁的操作，右边是横向排开的动作胶囊。
      */
-    val menuWidth = dp(400f)
-    val menuItemHeight = dp(56f)
-    val menuCorner = dp(20f)
-    val menuItemCorner = dp(12f)
-    val menuShape = RoundedCornerShape(menuCorner)
-    val menuItemShape = RoundedCornerShape(menuItemCorner)
+    val menuBandHeight = dp(152f)
 
-    /** 项内左右 36、菜单整体上下 12 */
-    val menuPaddingH = dp(36f)
-    val menuPaddingV = dp(12f)
+    /** 遮罩往上一条带之后再向下渐隐，别在画面中间切一条硬边 */
+    val menuScrimFade = dp(72f)
+
+    /** 单个动作：胶囊 56 高，左右各留 40 */
+    val menuItemHeight = dp(56f)
+    val menuItemPaddingH = dp(40f)
+    val menuItemGap = dp(20f)
+    val menuItemShape = RoundedCornerShape(percent = 50)
     val menuFontSize = sp(28f)
 
-    /** 应用行底边到菜单顶边的间距 */
-    val menuGap = dp(24f)
+    /** 标题（当前应用名 /「已隐藏」）：与动作同字号但压暗，宽度留到 380 就截断 */
+    val menuTitleFontSize = sp(28f)
+    val menuTitleMaxWidth = dp(380f)
 
-    /** 菜单底部的分隔线（「显示已隐藏」与上面三项隔开） */
-    val menuDivider = dp(1f)
-
-    /** 菜单顶部的标题（当前应用名 / 「已隐藏」），比选项小一档、压暗 */
-    val menuTitleFontSize = sp(22f)
+    /** 标题与第一个动作之间的**额外**留白（项间距之上再加），拉出两组的分界 */
+    val menuTitleGap = dp(24f)
 
     companion object {
 
@@ -161,6 +162,12 @@ data class Tokens(val dpPerDesignPx: Float) {
         const val UNFOCUSED_ALPHA = 0.74f
 
         const val WATERMARK_ALPHA = 0.40f
+
+        /**
+         * 操作栏顶部遮罩的不透明度。白字压在彩色背景上会糊，遮罩把顶部压暗一档；
+         * 不用 1.0 是因为还想透出一点背景色，不至于把桌面切成两块。
+         */
+        const val MENU_SCRIM_ALPHA = 0.92f
 
         /** 窗口底色：色带画满之前的兜底，也是掺色标的基色 #11141C 的近邻 */
         val canvasBackground = Color(0xFF0D1016)

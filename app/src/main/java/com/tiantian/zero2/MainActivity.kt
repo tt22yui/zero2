@@ -15,22 +15,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -62,8 +62,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.AppPrefs
@@ -334,14 +332,8 @@ private fun HomeScreen(reloadSignal: Int) {
         else -> menuApp!!.label
     }
 
-    // 操作栏从「应用行底边 + 间距」往下长，最多用到屏幕底部留 12 的余量；
-    // 项目多过一屏时靠滚动 + bringIntoView 保证焦点项可见。
-    // 早先用「Center 对齐 + offset(y = cellHeight/2 + gap)」定位，但 offset 移动的是
-    // 菜单**中心**而不是顶边 —— 菜单高度一变，实际间距就跟着变，菜单项多的时候会压到
-    // 应用名上。所以这里改成从屏幕顶边量出菜单顶边，与菜单有几项无关。
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val menuTop = screenHeightDp.dp / 2f - tokens.rowOffsetY + tokens.cellHeight / 2f + tokens.menuGap
-    val maxMenuHeight = (screenHeightDp.dp - menuTop - 12.dp).coerceAtLeast(120.dp)
+    // 操作栏在顶部横着排，位置与菜单有几项无关，所以这里不需要算高度或起点 ——
+    // 它自己占住顶部那条带，内容窄了居中、宽了自己横向滚动（见 [AppActionMenu]）
 
     LaunchedEffect(hint, hintNonce) {
         if (hint != null) {
@@ -371,15 +363,15 @@ private fun HomeScreen(reloadSignal: Int) {
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
 
                 if (menuApp != null) {
-                    // 菜单打开时，方向键只在菜单项之间走；MENU/BACK/左右都退出菜单。
+                    // 菜单横排在顶部：左右选，上下/MENU/BACK 都退出（回到应用行）。
                     // 其余键一律吞掉，避免在浮层上误触发底下的桌面
                     when (event.key) {
-                        Key.DirectionUp -> {
+                        Key.DirectionLeft -> {
                             menuIndex = (menuFocus - 1).coerceAtLeast(0)
                             true
                         }
 
-                        Key.DirectionDown -> {
+                        Key.DirectionRight -> {
                             menuIndex = (menuFocus + 1).coerceAtMost(menuItems.lastIndex.coerceAtLeast(0))
                             true
                         }
@@ -389,13 +381,7 @@ private fun HomeScreen(reloadSignal: Int) {
                             true
                         }
 
-                        Key.Menu, Key.Back -> {
-                            closeMenu()
-                            true
-                        }
-
-                        Key.DirectionLeft, Key.DirectionRight -> {
-                            // 左右退出菜单 = 回到应用行继续浏览，和「横移就是浏览」一致
+                        Key.Menu, Key.Back, Key.DirectionUp, Key.DirectionDown -> {
                             closeMenu()
                             true
                         }
@@ -482,27 +468,27 @@ private fun HomeScreen(reloadSignal: Int) {
 
         ClockOverlay(Modifier.fillMaxSize())
 
-        // 右上角设置按钮：焦点态与应用格同款（放大 + 白描边 + 10% 白底）
-        SettingsButton(
-            focused = settingsFocused,
-            onClick = { if (menuApp != null) closeMenu() else openSettings() },
-            onFocus = { if (menuApp == null) settingsFocused = true },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
-        )
+        // 右上角设置按钮：焦点态与应用格同款（放大 + 白描边 + 10% 白底）。
+        // 操作栏占据顶部同一条带时把它收起来 —— 菜单是模态的，键都在菜单里走，
+        // 齿轮压在遮罩下只会显得脏
+        if (menuApp == null) {
+            SettingsButton(
+                focused = settingsFocused,
+                onClick = { openSettings() },
+                onFocus = { settingsFocused = true },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
+            )
+        }
 
-        // 操作栏：盖在应用行与时钟之上，但提示条仍在它上面
+        // 操作栏：顶部横条，盖在应用行与时钟之上，但提示条仍在它上面
         if (menuApp != null) {
             AppActionMenu(
                 title = menuTitle,
                 items = menuItems,
                 focusIndex = menuFocus,
-                showDividerAfter = if (menuMode == MenuMode.APP) 2 else -1,
-                maxHeight = maxMenuHeight,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = menuTop),
+                onHoverItem = { menuIndex = it },
             )
         }
 
@@ -525,65 +511,72 @@ private fun HomeScreen(reloadSignal: Int) {
 }
 
 /**
- * 操作栏（上下文菜单）。
+ * 操作栏（顶部横条）。
  *
- * 视觉沿用应用格那一套焦点语言 —— 焦点项 10% 白底 + 78% 白描边，只是缩了一档，
- * 不另造一套高亮样式。标题行说明「这是对哪个应用的操作」，本身不是可聚焦项，
- * 所以「屏幕上同一时刻只有一个焦点控件」的约定仍然成立。
+ * 形态按电视来、不按 PC 来：PC 的右键菜单贴着鼠标往下长，电视没有鼠标，视线常落在
+ * 画面上部，遥控器又只有方向键。所以动作横排占住顶部一条带：左边一行灰字说明
+ * 「这是对谁的操作」，右边是横着排开的名字。焦点语言与应用格同一套（10% 白底 +
+ * 78% 白描边），只是套在胶囊上，不另造高亮样式。
+ *
+ * 动作多到放不下（「已隐藏」列表很长时）就横向滚动，焦点项靠 bringIntoView 自己滚进来。
  */
 @Composable
 private fun AppActionMenu(
     title: String,
     items: List<MenuAction>,
     focusIndex: Int,
-    showDividerAfter: Int,
-    maxHeight: Dp,
+    onHoverItem: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
     val scroll = rememberScrollState()
 
-    Box(
-        modifier = modifier
-            .width(tokens.menuWidth)
-            .background(Color(0xFF12141A).copy(alpha = 0.94f), tokens.menuShape)
-            .padding(tokens.menuPaddingV),
-    ) {
-        Column(
+    Box(modifier = modifier.fillMaxWidth()) {
+        // 顶部遮罩：向下渐隐，不从画面中间切一条硬边
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(tokens.menuBandHeight + tokens.menuScrimFade)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Tokens.canvasBackground.copy(alpha = Tokens.MENU_SCRIM_ALPHA),
+                        0.72f to Tokens.canvasBackground.copy(alpha = Tokens.MENU_SCRIM_ALPHA),
+                        1f to Color.Transparent,
+                    ),
+                ),
+        )
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .verticalScroll(scroll),
+                .padding(horizontal = tokens.rowPadding)
+                .height(tokens.menuBandHeight),
+            contentAlignment = Alignment.Center,
         ) {
-            if (title.isNotEmpty()) {
-                Text(
-                    text = title,
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = tokens.menuTitleFontSize,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(
-                        horizontal = tokens.menuPaddingH,
-                        vertical = tokens.menuPaddingV / 2,
-                    ),
-                )
-            }
-            items.forEachIndexed { index, item ->
-                MenuRow(
-                    label = item.label,
-                    focused = index == focusIndex,
-                    onClick = item.onClick,
-                )
-                if (index == showDividerAfter && index < items.lastIndex) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = tokens.menuPaddingH,
-                                vertical = tokens.menuPaddingV / 2,
-                            )
-                            .height(tokens.menuDivider)
-                            .background(Color.White.copy(alpha = 0.10f)),
+            // 内容窄时整组居中；宽到放不下时自己横向滚动（scrollable 会把宽度夹到约束内）
+            Row(
+                modifier = Modifier.horizontalScroll(scroll),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.menuItemGap),
+            ) {
+                if (title.isNotEmpty()) {
+                    Text(
+                        text = title,
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = tokens.menuTitleFontSize,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = tokens.menuTitleMaxWidth)
+                            .padding(end = tokens.menuTitleGap),
+                    )
+                }
+                items.forEachIndexed { index, item ->
+                    MenuChip(
+                        label = item.label,
+                        focused = index == focusIndex,
+                        onClick = item.onClick,
+                        onHover = { onHoverItem(index) },
                     )
                 }
             }
@@ -593,10 +586,11 @@ private fun AppActionMenu(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MenuRow(
+private fun MenuChip(
     label: String,
     focused: Boolean,
     onClick: () -> Unit,
+    onHover: () -> Unit,
 ) {
     val tokens = LocalTokens.current
     val plateAlpha by animateFloatAsState(
@@ -615,7 +609,7 @@ private fun MenuRow(
         label = "menuText",
     )
 
-    // 菜单项可能多到超出一屏（隐藏列表很长时），焦点移动到不可见项要把它滚进来
+    // 横向滚动时装得下的项有限，焦点移到看不见的项要把它滚进来
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(focused) {
         if (focused) bring.bringIntoView()
@@ -623,7 +617,6 @@ private fun MenuRow(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
             .height(tokens.menuItemHeight)
             .clip(tokens.menuItemShape)
             .background(Color.White.copy(alpha = plateAlpha))
@@ -631,8 +624,16 @@ private fun MenuRow(
             .bringIntoViewRequester(bring)
             .pointerInput(label) {
                 detectTapGestures(onTap = { onClick() })
+            }
+            // 鼠标悬停即选中，和应用格、齿轮同一套手感
+            .pointerInput(label) {
+                awaitPointerEventScope {
+                    while (true) {
+                        if (awaitPointerEvent().type == PointerEventType.Enter) onHover()
+                    }
+                }
             },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
@@ -640,7 +641,7 @@ private fun MenuRow(
             fontSize = tokens.menuFontSize,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = tokens.menuPaddingH),
+            modifier = Modifier.padding(horizontal = tokens.menuItemPaddingH),
         )
     }
 }
