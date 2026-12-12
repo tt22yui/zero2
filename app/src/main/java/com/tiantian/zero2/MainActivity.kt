@@ -2,6 +2,7 @@ package com.tiantian.zero2
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -16,8 +18,17 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -47,8 +59,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppEntry
+import com.tiantian.zero2.data.AppPrefs
 import com.tiantian.zero2.data.InstalledApps
 import com.tiantian.zero2.ui.Backdrop
 import com.tiantian.zero2.ui.Frecency
@@ -98,6 +114,7 @@ private fun HomeScreen(reloadSignal: Int) {
     val context = LocalContext.current
     val tokens = LocalTokens.current
     val frecency = remember { Frecency() }
+    val prefs = remember { AppPrefs(context) }
 
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
@@ -110,6 +127,23 @@ private fun HomeScreen(reloadSignal: Int) {
     val showHint: (String) -> Unit = { message ->
         hint = message
         hintNonce += 1
+    }
+
+    // 置顶 / 隐藏是落盘的偏好：初始化只读一次，之后每个动作改完立刻写回
+    var pinned by remember { mutableStateOf(prefs.pinned) }
+    var hidden by remember { mutableStateOf(prefs.hidden) }
+
+    // 操作栏。menuApp == null 表示关闭；menuMode 决定菜单装的是「当前应用的三个动作」
+    // 还是「已隐藏列表」。菜单没有独立的焦点节点，仍是同一个 focusRequester 上的键处理，
+    // 只是把状态从「应用行 / 设置」暂时切成菜单内部。
+    var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var menuMode by remember { mutableStateOf(MenuMode.APP) }
+    var menuIndex by remember { mutableIntStateOf(0) }
+
+    val closeMenu: () -> Unit = {
+        menuApp = null
+        menuMode = MenuMode.APP
+        menuIndex = 0
     }
 
     // 焦点只有一档：应用行 或 右上角设置。单一焦点节点不变，这里用布尔记当前在哪。
@@ -128,6 +162,15 @@ private fun HomeScreen(reloadSignal: Int) {
         }
     }
 
+    // 菜单是针对「某个应用」的，所以带的是 AppEntry 而不是包名：
+    // 标题要用它的显示名，而且打开期间它一定还在可见集合里
+    val openMenu: (AppEntry) -> Unit = { entry ->
+        settingsFocused = false
+        menuApp = entry
+        menuMode = MenuMode.APP
+        menuIndex = 0
+    }
+
     // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）
     LaunchedEffect(reloadSignal) {
         val list = try {
@@ -140,8 +183,18 @@ private fun HomeScreen(reloadSignal: Int) {
         orderVersion++
     }
 
-    // 排序：frecency 降序，同分按拼音，再同按包名
-    val ordered = remember(apps, orderVersion) { frecency.order(apps) }
+    // 排序：先按隐藏集合筛掉不可见的，再 frecency 降序，最后把置顶区提到最前。
+    // 置顶区内部保持 frecency 顺序 —— 置顶只回答「谁在前排」，不另造一套排序规则。
+    val ordered = remember(apps, orderVersion, pinned, hidden) {
+        val visible = apps.filter { it.packageName !in hidden }
+        val sorted = frecency.order(visible)
+        sorted.filter { it.packageName in pinned } + sorted.filter { it.packageName !in pinned }
+    }
+
+    // 已隐藏的应用：按扫描顺序排，给「显示已隐藏」那张列表用
+    val hiddenApps = remember(apps, hidden) {
+        apps.filter { it.packageName in hidden }
+    }
 
     // 背景的输入只有「可见应用的主色」，与顺序无关；这里 memo 一下避免每帧重算色标
     val accents = remember(ordered) { ordered.map { it.accent } }
@@ -151,7 +204,7 @@ private fun HomeScreen(reloadSignal: Int) {
         if (index >= 0) index else 0
     }
 
-    // 重排之后把焦点还给「同一个应用」；焦点原本那个应用被卸载了才回到第一个
+    // 重排之后把焦点还给「同一个应用」；焦点原本那个应用被卸载/隐藏了才回到第一个
     LaunchedEffect(ordered) {
         if (ordered.isNotEmpty() && ordered.none { it.packageName == focusedPackage }) {
             focusedPackage = ordered.first().packageName
@@ -194,6 +247,97 @@ private fun HomeScreen(reloadSignal: Int) {
         }
     }
 
+    /* ------------------------------------------------------------- 操作栏动作 */
+
+    // 置顶：只是把包名记进 pinned，顺序由 ordered 那边统一算，这里不碰列表本身
+    val togglePin: (AppEntry) -> Unit = { entry ->
+        val pkg = entry.packageName
+        pinned = if (pkg in pinned) pinned - pkg else pinned + pkg
+        prefs.pinned = pinned
+        closeMenu()
+        showHint(if (pkg in pinned) "已置顶：${entry.label}" else "已取消置顶：${entry.label}")
+    }
+
+    val hideApp: (AppEntry) -> Unit = { entry ->
+        val pkg = entry.packageName
+        val from = ordered.indexOfFirst { it.packageName == pkg }
+        val remaining = ordered.filter { it.packageName != pkg }
+        hidden = hidden + pkg
+        prefs.hidden = hidden
+        // 藏起来的正好是当前焦点时，焦点交给它的邻居，别让整行「跳回第一个」
+        if (focusedPackage == pkg) {
+            focusedPackage = if (remaining.isEmpty()) null
+            else remaining[from.coerceIn(0, remaining.lastIndex)].packageName
+        }
+        closeMenu()
+        showHint("已隐藏：${entry.label}")
+    }
+
+    val restoreApp: (AppEntry) -> Unit = { entry ->
+        val pkg = entry.packageName
+        val rest = hiddenApps.size - 1
+        hidden = hidden - pkg
+        prefs.hidden = hidden
+        if (rest <= 0) {
+            // 恢复完最后一个，这张列表就空了，菜单没有可指的项
+            closeMenu()
+        } else {
+            menuIndex = menuIndex.coerceAtMost(rest - 1)
+        }
+        showHint("已恢复：${entry.label}")
+    }
+
+    // 卸载交给系统的确认框（ACTION_DELETE）：launcher 自己删不了别人的包，
+    // 也不该静默删。卸载完成回到桌面时 onResume 会重扫，应用自然从行里消失
+    val uninstallApp: (AppEntry) -> Unit = { entry ->
+        closeMenu()
+        try {
+            context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${entry.packageName}")))
+        } catch (e: ActivityNotFoundException) {
+            showHint("这台设备不支持卸载：${entry.label}")
+        } catch (e: Exception) {
+            showHint("卸载失败：${entry.label}（${e.javaClass.simpleName}）")
+        }
+    }
+
+    // 菜单项按当前模式现算，不做 remember：label 依赖 pinned，动作依赖本轮的状态
+    val menuItems: List<MenuAction> = when {
+        menuApp == null -> emptyList()
+        menuMode == MenuMode.HIDDEN -> hiddenApps.map { entry ->
+            MenuAction(label = entry.label) { restoreApp(entry) }
+        }
+        else -> {
+            val app = menuApp!!
+            listOf(
+                MenuAction(if (app.packageName in pinned) "取消置顶" else "置顶") { togglePin(app) },
+                MenuAction("隐藏") { hideApp(app) },
+                MenuAction("卸载") { uninstallApp(app) },
+                MenuAction("显示已隐藏（${hiddenApps.size}）") {
+                    if (hiddenApps.isEmpty()) {
+                        showHint("没有已隐藏的应用")
+                    } else {
+                        menuMode = MenuMode.HIDDEN
+                        menuIndex = 0
+                    }
+                },
+            )
+        }
+    }
+
+    val menuFocus = if (menuItems.isEmpty()) 0 else menuIndex.coerceIn(0, menuItems.lastIndex)
+
+    val menuTitle = when {
+        menuApp == null -> ""
+        menuMode == MenuMode.HIDDEN -> "已隐藏（${hiddenApps.size}）"
+        else -> menuApp!!.label
+    }
+
+    // 菜单从「应用行底边 + 间距」往下长，最多用到屏幕底部留 24 的余量；
+    // 项目多过一屏时靠滚动 + bringIntoView 保证焦点项可见
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val menuTopOffset = tokens.cellHeight / 2f + tokens.menuGap
+    val maxMenuHeight = (screenHeightDp.dp / 2f - menuTopOffset - 12.dp).coerceAtLeast(120.dp)
+
     LaunchedEffect(hint, hintNonce) {
         if (hint != null) {
             kotlinx.coroutines.delay(HINT_MS)
@@ -220,41 +364,77 @@ private fun HomeScreen(reloadSignal: Int) {
             .focusRequester(focusRequester)
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionUp -> {
-                        settingsFocused = true
-                        true
-                    }
 
-                    Key.DirectionDown -> {
-                        settingsFocused = false
-                        true
-                    }
+                if (menuApp != null) {
+                    // 菜单打开时，方向键只在菜单项之间走；MENU/BACK/左右都退出菜单。
+                    // 其余键一律吞掉，避免在浮层上误触发底下的桌面
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            menuIndex = (menuFocus - 1).coerceAtLeast(0)
+                            true
+                        }
 
-                    Key.DirectionLeft -> {
-                        // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
-                        settingsFocused = false
-                        move(-1)
-                        true
-                    }
+                        Key.DirectionDown -> {
+                            menuIndex = (menuFocus + 1).coerceAtMost(menuItems.lastIndex.coerceAtLeast(0))
+                            true
+                        }
 
-                    Key.DirectionRight -> {
-                        settingsFocused = false
-                        move(1)
-                        true
-                    }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            menuItems.getOrNull(menuFocus)?.onClick?.invoke()
+                            true
+                        }
 
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (settingsFocused) openSettings() else launchFocused()
-                        true
-                    }
+                        Key.Menu, Key.Back -> {
+                            closeMenu()
+                            true
+                        }
 
-                    Key.Menu -> {
-                        showHint("操作栏未实现（见 README 路线图）")
-                        true
-                    }
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            // 左右退出菜单 = 回到应用行继续浏览，和「横移就是浏览」一致
+                            closeMenu()
+                            true
+                        }
 
-                    else -> false
+                        else -> true
+                    }
+                } else {
+                    when (event.key) {
+                        Key.DirectionUp -> {
+                            settingsFocused = true
+                            true
+                        }
+
+                        Key.DirectionDown -> {
+                            settingsFocused = false
+                            true
+                        }
+
+                        Key.DirectionLeft -> {
+                            // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
+                            settingsFocused = false
+                            move(-1)
+                            true
+                        }
+
+                        Key.DirectionRight -> {
+                            settingsFocused = false
+                            move(1)
+                            true
+                        }
+
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                            if (settingsFocused) openSettings() else launchFocused()
+                            true
+                        }
+
+                        Key.Menu -> {
+                            val entry = ordered.getOrNull(focusIndex)
+                            if (entry == null) showHint("没有可操作的应用") else openMenu(entry)
+                            true
+                        }
+
+                        else -> false
+                    }
                 }
             }
             .focusable(),
@@ -266,14 +446,21 @@ private fun HomeScreen(reloadSignal: Int) {
         HomeRow(
             apps = ordered,
             focusIndex = focusIndex,
-            // 焦点在设置上时收起应用行高亮，屏幕上同一时刻只留一个「有焦点」的控件
-            focusVisible = !settingsFocused,
+            // 焦点在操作栏或设置上时收起应用行高亮，屏幕上同一时刻只留一个「有焦点」的控件
+            focusVisible = menuApp == null && !settingsFocused,
             onFocusChange = { entry ->
-                focusedPackage = entry.packageName
-                // 鼠标移回应用格也意味着焦点离开设置，OK 应打开这个应用
-                settingsFocused = false
+                // 菜单是浮层：打开期间鼠标划过底下的格子不改变焦点归属
+                if (menuApp == null) {
+                    focusedPackage = entry.packageName
+                    // 鼠标移回应用格也意味着焦点离开设置，OK 应打开这个应用
+                    settingsFocused = false
+                }
             },
-            onLaunch = launchEntry,
+            onLaunch = { entry ->
+                // 菜单打开时点别的格子只关菜单，不顺手把应用拉起来
+                if (menuApp != null) closeMenu() else launchEntry(entry)
+            },
+            onContextMenu = { entry -> openMenu(entry) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -293,12 +480,26 @@ private fun HomeScreen(reloadSignal: Int) {
         // 右上角设置按钮：焦点态与应用格同款（放大 + 白描边 + 10% 白底）
         SettingsButton(
             focused = settingsFocused,
-            onClick = openSettings,
-            onFocus = { settingsFocused = true },
+            onClick = { if (menuApp != null) closeMenu() else openSettings() },
+            onFocus = { if (menuApp == null) settingsFocused = true },
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
         )
+
+        // 操作栏：盖在应用行与时钟之上，但提示条仍在它上面
+        if (menuApp != null) {
+            AppActionMenu(
+                title = menuTitle,
+                items = menuItems,
+                focusIndex = menuFocus,
+                showDividerAfter = if (menuMode == MenuMode.APP) 2 else -1,
+                maxHeight = maxMenuHeight,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = menuTopOffset),
+            )
+        }
 
         if (hint != null) {
             Text(
@@ -317,6 +518,132 @@ private fun HomeScreen(reloadSignal: Int) {
         }
     }
 }
+
+/**
+ * 操作栏（上下文菜单）。
+ *
+ * 视觉沿用应用格那一套焦点语言 —— 焦点项 10% 白底 + 78% 白描边，只是缩了一档，
+ * 不另造一套高亮样式。标题行说明「这是对哪个应用的操作」，本身不是可聚焦项，
+ * 所以「屏幕上同一时刻只有一个焦点控件」的约定仍然成立。
+ */
+@Composable
+private fun AppActionMenu(
+    title: String,
+    items: List<MenuAction>,
+    focusIndex: Int,
+    showDividerAfter: Int,
+    maxHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTokens.current
+    val scroll = rememberScrollState()
+
+    Box(
+        modifier = modifier
+            .width(tokens.menuWidth)
+            .background(Color(0xFF12141A).copy(alpha = 0.94f), tokens.menuShape)
+            .padding(tokens.menuPaddingV),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .verticalScroll(scroll),
+        ) {
+            if (title.isNotEmpty()) {
+                Text(
+                    text = title,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = tokens.menuTitleFontSize,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        horizontal = tokens.menuPaddingH,
+                        vertical = tokens.menuPaddingV / 2,
+                    ),
+                )
+            }
+            items.forEachIndexed { index, item ->
+                MenuRow(
+                    label = item.label,
+                    focused = index == focusIndex,
+                    onClick = item.onClick,
+                )
+                if (index == showDividerAfter && index < items.lastIndex) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = tokens.menuPaddingH,
+                                vertical = tokens.menuPaddingV / 2,
+                            )
+                            .height(tokens.menuDivider)
+                            .background(Color.White.copy(alpha = 0.10f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MenuRow(
+    label: String,
+    focused: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalTokens.current
+    val plateAlpha by animateFloatAsState(
+        targetValue = if (focused) Tokens.FOCUS_PLATE_ALPHA else 0f,
+        animationSpec = tween(140),
+        label = "menuPlate",
+    )
+    val borderAlpha by animateFloatAsState(
+        targetValue = if (focused) Tokens.FOCUS_BORDER_ALPHA else 0f,
+        animationSpec = tween(140),
+        label = "menuBorder",
+    )
+    val textAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else 0.82f,
+        animationSpec = tween(160),
+        label = "menuText",
+    )
+
+    // 菜单项可能多到超出一屏（隐藏列表很长时），焦点移动到不可见项要把它滚进来
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) {
+        if (focused) bring.bringIntoView()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(tokens.menuItemHeight)
+            .clip(tokens.menuItemShape)
+            .background(Color.White.copy(alpha = plateAlpha))
+            .border(tokens.focusBorder, Color.White.copy(alpha = borderAlpha), tokens.menuItemShape)
+            .bringIntoViewRequester(bring)
+            .pointerInput(label) {
+                detectTapGestures(onTap = { onClick() })
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = textAlpha),
+            fontSize = tokens.menuFontSize,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = tokens.menuPaddingH),
+        )
+    }
+}
+
+/** 菜单当前装的是「当前应用的三个动作」还是「已隐藏列表」 */
+private enum class MenuMode { APP, HIDDEN }
+
+private data class MenuAction(val label: String, val onClick: () -> Unit)
 
 /**
  * 右上角设置按钮。

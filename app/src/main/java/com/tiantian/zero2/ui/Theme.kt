@@ -100,6 +100,33 @@ data class Tokens(val dpPerDesignPx: Float) {
     val hintPaddingV = dp(16f)
     val hintBottom = dp(150f)
 
+    /* --------------------------------------------------------------- 操作栏 */
+
+    /**
+     * 操作栏与应用格同一套焦点语言（白 10% 底 + 78% 白描边），只是尺寸小一档：
+     * 宽 400、项高 64、圆角 20（项 12）、字号 28（应用名 32）。
+     */
+    val menuWidth = dp(400f)
+    val menuItemHeight = dp(56f)
+    val menuCorner = dp(20f)
+    val menuItemCorner = dp(12f)
+    val menuShape = RoundedCornerShape(menuCorner)
+    val menuItemShape = RoundedCornerShape(menuItemCorner)
+
+    /** 项内左右 36、菜单整体上下 12 */
+    val menuPaddingH = dp(36f)
+    val menuPaddingV = dp(12f)
+    val menuFontSize = sp(28f)
+
+    /** 应用行底边到菜单顶边的间距 */
+    val menuGap = dp(24f)
+
+    /** 菜单底部的分隔线（「显示已隐藏」与上面三项隔开） */
+    val menuDivider = dp(1f)
+
+    /** 菜单顶部的标题（当前应用名 / 「已隐藏」），比选项小一档、压暗 */
+    val menuTitleFontSize = sp(22f)
+
     companion object {
 
         /** 原型画布宽度（设计像素） */

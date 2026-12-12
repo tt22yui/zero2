@@ -76,7 +76,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 
 也可以在电视上打开应用，按提示选择「始终使用」。
 
-> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`，桌面上的排序会一起没掉（frecency 尚未持久化）。
+> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`：置顶、隐藏存在应用数据里，也会一起没掉（frecency 本就未持久化）。
 
 ## 交互
 
@@ -86,8 +86,11 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 | `↑` | 焦点切到右上角的设置按钮 |
 | `↓` | 焦点从设置按钮回到应用行 |
 | `Enter` / `OK` / `DPAD_CENTER` | 打开当前焦点应用；焦点在设置按钮上时打开系统设置 |
-| `MENU` | 提示「操作栏未实现」 |
+| `MENU` | 打开当前焦点应用的操作栏 |
 | 鼠标悬停 / 点击 | 聚焦 / 打开（设置按钮点击直达系统设置） |
+| 鼠标右键 / 长按 | 打开操作栏 |
+
+操作栏是应用的上下文菜单，`MENU` 键、鼠标右键、鼠标长按三个入口都通向它：置顶 / 取消置顶、隐藏、卸载，末项「显示已隐藏」列出被隐藏的应用供恢复。菜单里方向键在项间移动，`Enter` 执行，`MENU` / 返回键 / 左右键退出。置顶与隐藏写在 `SharedPreferences`（`zero2_prefs`），重启后仍然生效；隐藏改变可见集合，背景因此重画是允许的。卸载走 `ACTION_DELETE`，由系统弹确认框，launcher 不静默删别人的包。
 
 右上角的齿轮按钮走遥控器 `↑` 聚焦、`Enter` 打开系统设置（`Settings.ACTION_SETTINGS`）；鼠标悬停即聚焦、点击直达。盒子若没有设置页面会给出提示，不会白屏。按钮没有独立于应用行的焦点节点——沿用「单一焦点节点 + 自己记状态」的约定，`↑`/`↓` 只在「应用行 / 设置按钮」两档之间切换。
 
@@ -186,6 +189,7 @@ zero2/
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # 壳层：时钟、按键、启动应用、重排时机
 │       │       ├── data/InstalledApps.kt  # PackageManager 查询 + 图标解码 + 主色抽样
+│       │       ├── data/AppPrefs.kt       # 置顶 / 隐藏（SharedPreferences）
 │       │       └── ui/
 │       │           ├── Theme.kt           # 设计 token 与屏宽换算
 │       │           ├── Backdrop.kt        # 色标 / 色相排序 / 签名 / 绘制 + 淡入
@@ -204,7 +208,7 @@ zero2/
 
 - **没有打开动画**：Enter 直接 `startActivity`，没有图标从图块飞到大屏中央的过渡。
 - **frecency 不持久化**：进程被杀就归零，冷启动顺序退化为按拼音。接口按最终形态留好了。
-- **没有操作栏**：置顶 / 隐藏 / 卸载 / 增加都未实现，按 `MENU` 只给一句提示。
+- **操作栏是纯文本列表**：没有图标，也不支持拖动排序；隐藏的应用只能在「显示已隐藏」里逐个恢复。
 - **焦点是「单一焦点节点 + 自己算索引」**：遥控器手感稳，代价是没有 Compose 默认的焦点搜索，也没有逐项的读屏语义。
 - **背景位图在主线程生成**：400×225 逐像素 + 两遍模糊约 7ms，装/卸应用触发重画那一下有掉一帧的风险。
 - **滚动时整排逐帧重组**：两侧渐隐在组合期读 `scroll.value`，360ms 滚动动画内每帧都让整排 `AppCell` 全量重组。弱盒子上「滚动一顿一顿」的嫌疑来源，尚未在真机确认。
@@ -216,7 +220,7 @@ zero2/
 | --- | --- | --- |
 | 1 | 打开动画 | 量出图块位置，图标从图块飞到大屏中央再 `startActivity` |
 | 2 | frecency 持久化 | `records` 落到 SharedPreferences，格式 `pkg → score\|lastUsedMs\|launches` |
-| 3 | 操作栏 | 置顶 / 隐藏 / 卸载 / 增加；隐藏会改可见集合，背景重画是允许的 |
+| 3 | 操作栏 | **已实现**：`MENU` / 右键 / 长按打开，置顶 / 隐藏 / 卸载 / 恢复隐藏，偏好走 `AppPrefs` 落盘 |
 | 4 | 背景色标持久化 | 冷启动不必重新取色，开机就是昨天那个天色 |
 | 5 | V2 / V3 | 应用超过三十个时单排要滚很远，先量真实机器上的数量再定 |
 | 6 | 开机启动 | `HOME` 已声明，补 `BOOT_COMPLETED` 预热取色，别让首帧空着 |

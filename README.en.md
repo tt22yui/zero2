@@ -76,7 +76,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # old
 
 You can also open the app on the TV and choose "Always" when prompted.
 
-> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; the ordering on screen goes with it (frecency is not persisted yet).
+> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; pins and hidden apps live in app data and go with it too (frecency was never persisted).
 
 ## Controls
 
@@ -86,8 +86,11 @@ You can also open the app on the TV and choose "Always" when prompted.
 | `↑` | Move focus to the settings button in the top-right corner |
 | `↓` | Move focus from the settings button back to the app row |
 | `Enter` / `OK` / `DPAD_CENTER` | Launch the focused app; open system settings when the settings button has focus |
-| `MENU` | Shows "action bar not implemented" |
+| `MENU` | Open the action menu for the focused app |
 | Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
+| Mouse right-click / long-press | Open the action menu |
+
+The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers pin / unpin, hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. Inside the menu the arrow keys move between items, `Enter` runs the focused one, and `MENU` / back / left / right close it. Pins and hidden apps are stored in `SharedPreferences` (`zero2_prefs`) and survive a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
 The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
@@ -186,6 +189,7 @@ zero2/
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
 │       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling
+│       │       ├── data/AppPrefs.kt       # pins / hidden (SharedPreferences)
 │       │       └── ui/
 │       │           ├── Theme.kt           # design tokens and screen-width scaling
 │       │           ├── Backdrop.kt        # stops / hue sort / signature / drawing + fade
@@ -204,7 +208,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 
 - **No open animation**: Enter calls `startActivity` directly; there is no shared-element flight from the tile to the screen center.
 - **Frecency is not persisted**: a killed process resets the order to pinyin. The API is already shaped for persistence.
-- **No action bar**: pin / hide / uninstall / add are not implemented; `MENU` only prints a notice.
+- **The action menu is a plain text list**: no icons and no drag-to-reorder; hidden apps are restored one at a time from "Show hidden".
 - **Focus is a single focus node with a self-computed index**, not one `focusable()` per tile. That keeps the D-pad feel predictable, at the cost of Compose's default focus search and per-item accessibility semantics.
 - **Background bitmap is generated on the main thread**: 400×225 per-pixel work plus two blur passes, roughly 7 ms; the repaint triggered by an install may drop a frame on weak hardware.
 - **The row recomposes every frame while scrolling**: the edge fades read `scroll.value` during composition, so a 360 ms scroll re-runs every `AppCell`. The prime suspect for janky scrolling on weak boxes; not yet confirmed on a device.
@@ -216,7 +220,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 | --- | --- | --- |
 | 1 | Open animation | Measure the tile, fly the icon to screen center, then `startActivity` |
 | 2 | Persist frecency | Store `records` in SharedPreferences as `pkg → score\|lastUsedMs\|launches` |
-| 3 | Action bar | Pin / hide / uninstall / add; hiding changes the visible set, so repainting is expected |
+| 3 | Action bar | **Done**: opened by `MENU` / right-click / long-press; pin / hide / uninstall / restore, persisted via `AppPrefs` |
 | 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
 | 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |
 | 6 | Launch on boot | `HOME` is declared; add `BOOT_COMPLETED` to pre-warm colours |

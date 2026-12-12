@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -57,8 +58,11 @@ import kotlin.math.roundToInt
  * 3. 图块宽度、留白、行高等尺寸全部来自 [LocalTokens]（按屏宽换算，见 [Tokens]）。
  *
  * 焦点状态由外部持有（[focusIndex]），这样重排之后焦点还能跟着同一个应用走。
- * [focusVisible] 为 false 时（焦点在右上角设置上）只收起高亮，滚动位置保持不动，
+ * [focusVisible] 为 false 时（焦点在操作栏或右上角设置上）只收起高亮，滚动位置保持不动，
  * 让屏幕上同一时刻只有一个控件显示焦点。
+ *
+ * [onContextMenu] 是操作栏的入口：遥控器 MENU 键、鼠标右键、鼠标长按三条路都汇到这里，
+ * 具体弹什么由调用方决定。
  */
 @Composable
 fun HomeRow(
@@ -66,6 +70,7 @@ fun HomeRow(
     focusIndex: Int,
     onFocusChange: (AppEntry) -> Unit,
     onLaunch: (AppEntry) -> Unit,
+    onContextMenu: (AppEntry) -> Unit,
     focusVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -113,6 +118,7 @@ fun HomeRow(
                     // pointerInput 还锁着旧下标，传下标就会把焦点送错图块
                     onClick = { onLaunch(app) },
                     onHover = { onFocusChange(app) },
+                    onContextMenu = { onContextMenu(app) },
                 )
             }
             Spacer(Modifier.width(tokens.rowPadding))
@@ -163,6 +169,7 @@ private fun AppCell(
     focused: Boolean,
     onClick: () -> Unit,
     onHover: () -> Unit,
+    onContextMenu: () -> Unit,
 ) {
     val tokens = LocalTokens.current
     val scale by animateFloatAsState(
@@ -198,8 +205,26 @@ private fun AppCell(
                 scaleX = scale
                 scaleY = scale
             }
+            // 鼠标右键：放在 tap 手势之前，先把 Secondary 的 Press 消费掉，
+            // 免得松手时被判成一次 onTap（右键等于「打开应用」就糟了）
             .pointerInput(app.packageName) {
-                detectTapGestures(onTap = { onClick() })
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                            event.changes.forEach { it.consume() }
+                            onContextMenu()
+                        }
+                    }
+                }
+            }
+            .pointerInput(app.packageName) {
+                detectTapGestures(
+                    onTap = { onClick() },
+                    // 鼠标长按等同右键。遥控器长按 OK 不会走到这里 —— 按键事件不产生
+                    // 指针事件，遥控器那条路走 MENU 键。
+                    onLongPress = { onContextMenu() },
+                )
             }
             // 鼠标悬停即聚焦（评审时不必记按键也能走一遍；遥控器不走这条路）
             .pointerInput(app.packageName) {
