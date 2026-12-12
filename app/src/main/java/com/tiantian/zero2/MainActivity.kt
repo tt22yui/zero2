@@ -112,8 +112,9 @@ private fun HomeScreen(reloadSignal: Int) {
         hintNonce += 1
     }
 
-    // 焦点落在应用行还是右上角设置按钮。单一焦点节点不变，这里只记「行/设置」两档：
-    // 上键去设置、下键回应用行；在设置上按 Enter 打开系统设置，左右键仍走应用行。
+    // 焦点只有一档：应用行 或 右上角设置。单一焦点节点不变，这里用布尔记当前在哪。
+    // 上键去设置、下键回应用行；在设置上左右横移也视为回到应用行浏览（焦点交还应用），
+    // 这样横移后按 OK 打开的就是移动到的那个应用，不会「移着应用、开着设置」。
     var settingsFocused by remember { mutableStateOf(false) }
     val openSettings: () -> Unit = {
         try {
@@ -231,11 +232,14 @@ private fun HomeScreen(reloadSignal: Int) {
                     }
 
                     Key.DirectionLeft -> {
+                        // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
+                        settingsFocused = false
                         move(-1)
                         true
                     }
 
                     Key.DirectionRight -> {
+                        settingsFocused = false
                         move(1)
                         true
                     }
@@ -262,7 +266,13 @@ private fun HomeScreen(reloadSignal: Int) {
         HomeRow(
             apps = ordered,
             focusIndex = focusIndex,
-            onFocusChange = { entry -> focusedPackage = entry.packageName },
+            // 焦点在设置上时收起应用行高亮，屏幕上同一时刻只留一个「有焦点」的控件
+            focusVisible = !settingsFocused,
+            onFocusChange = { entry ->
+                focusedPackage = entry.packageName
+                // 鼠标移回应用格也意味着焦点离开设置，OK 应打开这个应用
+                settingsFocused = false
+            },
             onLaunch = launchEntry,
             modifier = Modifier.fillMaxSize(),
         )

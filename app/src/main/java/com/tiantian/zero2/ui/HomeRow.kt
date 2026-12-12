@@ -57,6 +57,8 @@ import kotlin.math.roundToInt
  * 3. 图块宽度、留白、行高等尺寸全部来自 [LocalTokens]（按屏宽换算，见 [Tokens]）。
  *
  * 焦点状态由外部持有（[focusIndex]），这样重排之后焦点还能跟着同一个应用走。
+ * [focusVisible] 为 false 时（焦点在右上角设置上）只收起高亮，滚动位置保持不动，
+ * 让屏幕上同一时刻只有一个控件显示焦点。
  */
 @Composable
 fun HomeRow(
@@ -64,6 +66,7 @@ fun HomeRow(
     focusIndex: Int,
     onFocusChange: (AppEntry) -> Unit,
     onLaunch: (AppEntry) -> Unit,
+    focusVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (apps.isEmpty()) return
@@ -105,7 +108,7 @@ fun HomeRow(
             apps.forEachIndexed { index, app ->
                 AppCell(
                     app = app,
-                    focused = index == focusIndex,
+                    focused = focusVisible && index == focusIndex,
                     // 回调传的是 AppEntry 而不是下标：重排之后下标会变，指针手势的
                     // pointerInput 还锁着旧下标，传下标就会把焦点送错图块
                     onClick = { onLaunch(app) },
