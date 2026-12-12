@@ -76,7 +76,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # old
 
 You can also open the app on the TV and choose "Always" when prompted.
 
-> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; pins and hidden apps live in app data and go with it too (frecency was never persisted).
+> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; the hidden set lives in app data and goes with it too (frecency was never persisted).
 
 ## Controls
 
@@ -90,7 +90,7 @@ You can also open the app on the TV and choose "Always" when prompted.
 | Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
 | Mouse right-click / long-press | Open the action menu |
 
-The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers pin / unpin, hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. Pins and hidden apps are stored in `SharedPreferences` (`zero2_prefs`) and survive a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
+The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
 The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
@@ -192,7 +192,7 @@ zero2/
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
 │       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling
-│       │       ├── data/AppPrefs.kt       # pins / hidden (SharedPreferences)
+│       │       ├── data/AppPrefs.kt       # hidden set (SharedPreferences)
 │       │       └── ui/
 │       │           ├── Theme.kt           # design tokens and screen-width scaling
 │       │           ├── Backdrop.kt        # stops / hue sort / signature / drawing + fade
@@ -223,7 +223,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 | --- | --- | --- |
 | 1 | Open animation | Measure the tile, fly the icon to screen center, then `startActivity` |
 | 2 | Persist frecency | Store `records` in SharedPreferences as `pkg → score\|lastUsedMs\|launches` |
-| 3 | Action bar | **Done**: opened by `MENU` / right-click / long-press; pin / hide / uninstall / restore, persisted via `AppPrefs` |
+| 3 | Action bar | **Done**: opened by `MENU` / right-click / long-press; hide / uninstall / restore, hidden set persisted via `AppPrefs` |
 | 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
 | 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |
 | 6 | Launch on boot | `HOME` is declared; add `BOOT_COMPLETED` to pre-warm colours |

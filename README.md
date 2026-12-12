@@ -76,7 +76,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 
 也可以在电视上打开应用，按提示选择「始终使用」。
 
-> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`：置顶、隐藏存在应用数据里，也会一起没掉（frecency 本就未持久化）。
+> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`：隐藏集合存在应用数据里，也会一起没掉（frecency 本就未持久化）。
 
 ## 交互
 
@@ -90,7 +90,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 | 鼠标悬停 / 点击 | 聚焦 / 打开（设置按钮点击直达系统设置） |
 | 鼠标右键 / 长按 | 打开操作栏 |
 
-操作栏是应用的上下文菜单，`MENU` 键、鼠标右键、鼠标长按三个入口都通向它：置顶 / 取消置顶、隐藏、卸载，末项「显示已隐藏」列出被隐藏的应用供恢复。**它是顶部的一条横带**，不是贴着鼠标往下长的那种下拉框：电视上没有鼠标，视线常落在画面上部，遥控器也只有方向键，所以动作横排、左右键选，`↑` / `↓` / `MENU` / 返回键退出。打开期间右上角齿轮收起（菜单是模态的），应用行高亮也收起，屏幕上同一时刻只留一个焦点。置顶与隐藏写在 `SharedPreferences`（`zero2_prefs`），重启后仍然生效；隐藏改变可见集合，背景因此重画是允许的。卸载走 `ACTION_DELETE`，由系统弹确认框，launcher 不静默删别人的包。
+操作栏是应用的上下文菜单，`MENU` 键、鼠标右键、鼠标长按三个入口都通向它：隐藏、卸载，末项「显示已隐藏」列出被隐藏的应用供恢复。图标的先后不由用户手动指定——它就是使用频率的排序结果。**它是顶部的一条横带**，不是贴着鼠标往下长的那种下拉框：电视上没有鼠标，视线常落在画面上部，遥控器也只有方向键，所以动作横排、左右键选，`↑` / `↓` / `MENU` / 返回键退出。打开期间右上角齿轮收起（菜单是模态的），应用行高亮也收起，屏幕上同一时刻只留一个焦点。隐藏集合写在 `SharedPreferences`（`zero2_prefs`），重启后仍然生效；隐藏改变可见集合，背景因此重画是允许的。卸载走 `ACTION_DELETE`，由系统弹确认框，launcher 不静默删别人的包。
 
 右上角的齿轮按钮走遥控器 `↑` 聚焦、`Enter` 打开系统设置（`Settings.ACTION_SETTINGS`）；鼠标悬停即聚焦、点击直达。盒子若没有设置页面会给出提示，不会白屏。按钮没有独立于应用行的焦点节点——沿用「单一焦点节点 + 自己记状态」的约定，`↑`/`↓` 只在「应用行 / 设置按钮」两档之间切换。
 
@@ -192,7 +192,7 @@ zero2/
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # 壳层：时钟、按键、启动应用、重排时机
 │       │       ├── data/InstalledApps.kt  # PackageManager 查询 + 图标解码 + 主色抽样
-│       │       ├── data/AppPrefs.kt       # 置顶 / 隐藏（SharedPreferences）
+│       │       ├── data/AppPrefs.kt       # 隐藏集合（SharedPreferences）
 │       │       └── ui/
 │       │           ├── Theme.kt           # 设计 token 与屏宽换算
 │       │           ├── Backdrop.kt        # 色标 / 色相排序 / 签名 / 绘制 + 淡入
@@ -223,7 +223,7 @@ zero2/
 | --- | --- | --- |
 | 1 | 打开动画 | 量出图块位置，图标从图块飞到大屏中央再 `startActivity` |
 | 2 | frecency 持久化 | `records` 落到 SharedPreferences，格式 `pkg → score\|lastUsedMs\|launches` |
-| 3 | 操作栏 | **已实现**：`MENU` / 右键 / 长按打开，置顶 / 隐藏 / 卸载 / 恢复隐藏，偏好走 `AppPrefs` 落盘 |
+| 3 | 操作栏 | **已实现**：`MENU` / 右键 / 长按打开，隐藏 / 卸载 / 恢复隐藏，隐藏集合走 `AppPrefs` 落盘 |
 | 4 | 背景色标持久化 | 冷启动不必重新取色，开机就是昨天那个天色 |
 | 5 | V2 / V3 | 应用超过三十个时单排要滚很远，先量真实机器上的数量再定 |
 | 6 | 开机启动 | `HOME` 已声明，补 `BOOT_COMPLETED` 预热取色，别让首帧空着 |

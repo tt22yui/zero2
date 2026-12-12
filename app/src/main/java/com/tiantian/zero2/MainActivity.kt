@@ -129,8 +129,7 @@ private fun HomeScreen(reloadSignal: Int) {
         hintNonce += 1
     }
 
-    // 置顶 / 隐藏是落盘的偏好：初始化只读一次，之后每个动作改完立刻写回
-    var pinned by remember { mutableStateOf(prefs.pinned) }
+    // 隐藏是落盘的偏好：初始化只读一次，之后每个动作改完立刻写回
     var hidden by remember { mutableStateOf(prefs.hidden) }
 
     // 操作栏。menuApp == null 表示关闭；menuMode 决定菜单装的是「当前应用的三个动作」
@@ -183,12 +182,10 @@ private fun HomeScreen(reloadSignal: Int) {
         orderVersion++
     }
 
-    // 排序：先按隐藏集合筛掉不可见的，再 frecency 降序，最后把置顶区提到最前。
-    // 置顶区内部保持 frecency 顺序 —— 置顶只回答「谁在前排」，不另造一套排序规则。
-    val ordered = remember(apps, orderVersion, pinned, hidden) {
-        val visible = apps.filter { it.packageName !in hidden }
-        val sorted = frecency.order(visible)
-        sorted.filter { it.packageName in pinned } + sorted.filter { it.packageName !in pinned }
+    // 排序：先按隐藏集合筛掉不可见的，剩下的完全交给 frecency。
+    // 顺序只回答「用得最多、最近用过的排前面」，没有人工插入的档位
+    val ordered = remember(apps, orderVersion, hidden) {
+        frecency.order(apps.filter { it.packageName !in hidden })
     }
 
     // 已隐藏的应用：按扫描顺序排，给「显示已隐藏」那张列表用
@@ -249,15 +246,7 @@ private fun HomeScreen(reloadSignal: Int) {
 
     /* ------------------------------------------------------------- 操作栏动作 */
 
-    // 置顶：只是把包名记进 pinned，顺序由 ordered 那边统一算，这里不碰列表本身
-    val togglePin: (AppEntry) -> Unit = { entry ->
-        val pkg = entry.packageName
-        pinned = if (pkg in pinned) pinned - pkg else pinned + pkg
-        prefs.pinned = pinned
-        closeMenu()
-        showHint(if (pkg in pinned) "已置顶：${entry.label}" else "已取消置顶：${entry.label}")
-    }
-
+    // 隐藏：从可见集合里剔除，顺序由 ordered 那边统一算，这里不碰列表本身
     val hideApp: (AppEntry) -> Unit = { entry ->
         val pkg = entry.packageName
         val from = ordered.indexOfFirst { it.packageName == pkg }
@@ -300,7 +289,7 @@ private fun HomeScreen(reloadSignal: Int) {
         }
     }
 
-    // 菜单项按当前模式现算，不做 remember：label 依赖 pinned，动作依赖本轮的状态
+    // 菜单项按当前模式现算，不做 remember：动作依赖本轮的状态
     val menuItems: List<MenuAction> = when {
         menuApp == null -> emptyList()
         menuMode == MenuMode.HIDDEN -> hiddenApps.map { entry ->
@@ -309,7 +298,6 @@ private fun HomeScreen(reloadSignal: Int) {
         else -> {
             val app = menuApp!!
             listOf(
-                MenuAction(if (app.packageName in pinned) "取消置顶" else "置顶") { togglePin(app) },
                 MenuAction("隐藏") { hideApp(app) },
                 MenuAction("卸载") { uninstallApp(app) },
                 MenuAction("显示已隐藏（${hiddenApps.size}）") {
