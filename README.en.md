@@ -109,7 +109,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Unfocused | dimmed to 0.74 |
 | Label | 32, max two lines, width 236, ellipsized |
 | Edge fade | width 150, `#080A0E` 85% → transparent |
-| Clock / watermark | 92 light at bottom right; watermark 20 at 40% white, version read at runtime |
+| Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
 | Canvas | `#0D1016` |
 
 ### Why the background is a function of the visible app set

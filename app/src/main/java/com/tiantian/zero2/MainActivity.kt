@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -724,10 +726,11 @@ private fun SettingsButton(
 }
 
 /**
- * 右下角：时钟 + 日期，以及版本水印。
+ * 底部信息：左边时间（大号细体 + 日期），右边版本行。
  *
- * 两块各自锚在原型里的位置上（时钟底 112px、水印底 62px），所以不能塞进同一个 Column：
- * 那样水印的位置会把整块往上顶。版本号运行期从 PackageManager 读，不写死。
+ * 两块各自贴住屏幕的一条边，但**共用同一个底边**（[Tokens.footerBottom]），所以放进
+ * 同一个 Row 靠 `Alignment.Bottom` 对齐 —— 两处独立的 bottom padding 在字号不同时
+ * 会差出几个像素，看上去就是「一高一低」。版本号运行期从 PackageManager 读，不写死。
  */
 @Composable
 private fun ClockOverlay(modifier: Modifier = Modifier) {
@@ -756,13 +759,16 @@ private fun ClockOverlay(modifier: Modifier = Modifier) {
     val day = now.get(Calendar.DAY_OF_MONTH)
     val weekday = WEEK_CN[now.get(Calendar.DAY_OF_WEEK) - 1]
 
-    Box(modifier) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = tokens.clockRight, bottom = tokens.clockBottom),
-            horizontalAlignment = Alignment.End,
-        ) {
+    Row(
+        modifier = modifier.padding(
+            start = tokens.clockStart,
+            end = tokens.watermarkRight,
+            bottom = tokens.footerBottom,
+        ),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(horizontalAlignment = Alignment.Start) {
             Text(
                 text = "$hour:$minute",
                 color = Color.White,
@@ -778,12 +784,9 @@ private fun ClockOverlay(modifier: Modifier = Modifier) {
             )
         }
         Text(
-            text = "zero2 · v$versionName · 原型 V1",
+            text = "零桌面·zero2 by tiantian v$versionName",
             color = Color.White.copy(alpha = Tokens.WATERMARK_ALPHA),
             fontSize = tokens.watermarkFontSize,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = tokens.watermarkRight, bottom = tokens.watermarkBottom),
         )
     }
 }

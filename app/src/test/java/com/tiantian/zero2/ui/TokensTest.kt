@@ -46,13 +46,12 @@ class TokensTest {
         Token("edgeWidth", t.edgeWidth.value, 150f),
         Token("clockFontSize", t.clockFontSize.value, 92f),
         Token("clockDateFontSize", t.clockDateFontSize.value, 24f),
-        Token("clockRight", t.clockRight.value, 110f),
-        Token("clockBottom", t.clockBottom.value, 112f),
+        Token("clockStart", t.clockStart.value, 120f),
+        Token("footerBottom", t.footerBottom.value, 62f),
         Token("clockDateSpacing", t.clockDateSpacing.value, 12f),
         Token("clockFontSpacing", t.clockFontSpacing.value, 2f),
         Token("watermarkFontSize", t.watermarkFontSize.value, 20f),
         Token("watermarkRight", t.watermarkRight.value, 112f),
-        Token("watermarkBottom", t.watermarkBottom.value, 62f),
         Token("hintFontSize", t.hintFontSize.value, 26f),
         Token("hintPaddingH", t.hintPaddingH.value, 34f),
         Token("hintPaddingV", t.hintPaddingV.value, 16f),
@@ -192,7 +191,7 @@ class TokensTest {
         val tokens = Tokens.forScreenWidthDp(1280)
         val dps: List<Dp> = listOf(
             tokens.cellWidth, tokens.cellHeight, tokens.iconSize, tokens.rowPadding,
-            tokens.nameMaxWidth, tokens.clockRight, tokens.edgeWidth, tokens.hintBottom,
+            tokens.nameMaxWidth, tokens.clockStart, tokens.edgeWidth, tokens.hintBottom,
         )
         val sps: List<TextUnit> = listOf(
             tokens.nameFontSize, tokens.clockFontSize, tokens.clockDateFontSize,

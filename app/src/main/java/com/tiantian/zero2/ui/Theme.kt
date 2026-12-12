@@ -68,19 +68,27 @@ data class Tokens(val dpPerDesignPx: Float) {
     /** 两端渐隐宽度 150 */
     val edgeWidth = dp(150f)
 
-    /* --------------------------------------------------------------- 时钟 */
+    /* --------------------------------------------------------------- 底部信息 */
 
+    /**
+     * 时钟：92 号细体，**左下角**。左缘取 120，与应用行左缘（[rowPadding]）对齐 ——
+     * 底部的两块信息各自贴住屏幕的一条边，左边是时间，右边是版本。
+     */
     val clockFontSize = sp(92f)
     val clockDateFontSize = sp(24f)
-    val clockRight = dp(110f)
-    val clockBottom = dp(112f)
+    val clockStart = dp(120f)
     val clockDateSpacing = dp(12f)
     val clockFontSpacing = sp(2f)
 
-    /** 水印：20 号字，右下角 */
+    /**
+     * 时钟块与版本行共用的底边。两块的底边如果各用各的偏移，看上去就会一高一低；
+     * 只留这一个值，谁也别再单独加偏移。
+     */
+    val footerBottom = dp(62f)
+
+    /** 版本行：20 号字，右下角 */
     val watermarkFontSize = sp(20f)
     val watermarkRight = dp(112f)
-    val watermarkBottom = dp(62f)
 
     /* --------------------------------------------------------------- 设置按钮 */
 
