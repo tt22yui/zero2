@@ -334,11 +334,14 @@ private fun HomeScreen(reloadSignal: Int) {
         else -> menuApp!!.label
     }
 
-    // 菜单从「应用行底边 + 间距」往下长，最多用到屏幕底部留 24 的余量；
-    // 项目多过一屏时靠滚动 + bringIntoView 保证焦点项可见
+    // 操作栏从「应用行底边 + 间距」往下长，最多用到屏幕底部留 12 的余量；
+    // 项目多过一屏时靠滚动 + bringIntoView 保证焦点项可见。
+    // 早先用「Center 对齐 + offset(y = cellHeight/2 + gap)」定位，但 offset 移动的是
+    // 菜单**中心**而不是顶边 —— 菜单高度一变，实际间距就跟着变，菜单项多的时候会压到
+    // 应用名上。所以这里改成从屏幕顶边量出菜单顶边，与菜单有几项无关。
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val menuTopOffset = tokens.cellHeight / 2f + tokens.menuGap
-    val maxMenuHeight = (screenHeightDp.dp / 2f - menuTopOffset - 12.dp).coerceAtLeast(120.dp)
+    val menuTop = screenHeightDp.dp / 2f - tokens.rowOffsetY + tokens.cellHeight / 2f + tokens.menuGap
+    val maxMenuHeight = (screenHeightDp.dp - menuTop - 12.dp).coerceAtLeast(120.dp)
 
     LaunchedEffect(hint, hintNonce) {
         if (hint != null) {
@@ -498,8 +501,8 @@ private fun HomeScreen(reloadSignal: Int) {
                 showDividerAfter = if (menuMode == MenuMode.APP) 2 else -1,
                 maxHeight = maxMenuHeight,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = menuTopOffset),
+                    .align(Alignment.TopCenter)
+                    .padding(top = menuTop),
             )
         }
 

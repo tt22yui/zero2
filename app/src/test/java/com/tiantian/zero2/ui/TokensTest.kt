@@ -39,6 +39,7 @@ class TokensTest {
         Token("iconCorner", t.iconCorner.value, 34f),
         Token("iconShadow", t.iconShadow.value, 10f),
         Token("rowPadding", t.rowPadding.value, 120f),
+        Token("rowOffsetY", t.rowOffsetY.value, 60f),
         Token("nameMarginTop", t.nameMarginTop.value, 20f),
         Token("nameFontSize", t.nameFontSize.value, 32f),
         Token("nameMaxWidth", t.nameMaxWidth.value, 236f),

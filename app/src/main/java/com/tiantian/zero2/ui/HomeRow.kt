@@ -104,7 +104,10 @@ fun HomeRow(
         Row(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset { IntOffset(-scroll.value.roundToInt(), 0) }
+                .offset {
+                    // 横向跟滚动，纵向整体上移一档（见 [Tokens.rowOffsetY]）
+                    IntOffset(-scroll.value.roundToInt(), -tokens.rowOffsetY.roundToPx())
+                }
                 .width(with(density) { trackPx.toDp() })
                 .height(tokens.cellHeight),
             verticalAlignment = Alignment.CenterVertically,
