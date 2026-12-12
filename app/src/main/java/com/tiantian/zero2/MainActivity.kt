@@ -45,8 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -58,7 +59,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -506,6 +509,10 @@ private fun HomeScreen(reloadSignal: Int) {
  * 「这是对谁的操作」，右边是横着排开的名字。焦点语言与应用格同一套（10% 白底 +
  * 78% 白描边），只是套在胶囊上，不另造高亮样式。
  *
+ * **这条带不铺底色**：早先是整条向下渐隐的近黑遮罩，90% 的不透明度等于把桌面顶部切掉
+ * 一块，背景那条天色到这儿就断了。现在背景照原样透出来，可读性由胶囊自身那层淡黑
+ * （[Tokens.MENU_CHIP_REST_ALPHA]）承担；标题不落在胶囊上，所以给它一层文字阴影。
+ *
  * 动作多到放不下（「已隐藏」列表很长时）就横向滚动，焦点项靠 bringIntoView 自己滚进来。
  */
 @Composable
@@ -518,55 +525,48 @@ private fun AppActionMenu(
 ) {
     val tokens = LocalTokens.current
     val scroll = rememberScrollState()
+    // 阴影的模糊半径是 px，得跟着屏宽换算，不能写死 —— 320dpi 上会糊成一团
+    val titleShadowPx = with(LocalDensity.current) { tokens.menuFontSize.toPx() } * 0.22f
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        // 顶部遮罩：向下渐隐，不从画面中间切一条硬边
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(tokens.menuBandHeight + tokens.menuScrimFade)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Tokens.canvasBackground.copy(alpha = Tokens.MENU_SCRIM_ALPHA),
-                        0.72f to Tokens.canvasBackground.copy(alpha = Tokens.MENU_SCRIM_ALPHA),
-                        1f to Color.Transparent,
-                    ),
-                ),
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = tokens.rowPadding)
-                .height(tokens.menuBandHeight),
-            contentAlignment = Alignment.Center,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = tokens.rowPadding)
+            .height(tokens.menuBandHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 内容窄时整组居中；宽到放不下时自己横向滚动（scrollable 会把宽度夹到约束内）
+        Row(
+            modifier = Modifier.horizontalScroll(scroll),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(tokens.menuItemGap),
         ) {
-            // 内容窄时整组居中；宽到放不下时自己横向滚动（scrollable 会把宽度夹到约束内）
-            Row(
-                modifier = Modifier.horizontalScroll(scroll),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(tokens.menuItemGap),
-            ) {
-                if (title.isNotEmpty()) {
-                    Text(
-                        text = title,
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = tokens.menuTitleFontSize,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .widthIn(max = tokens.menuTitleMaxWidth)
-                            .padding(end = tokens.menuTitleGap),
-                    )
-                }
-                items.forEachIndexed { index, item ->
-                    MenuChip(
-                        label = item.label,
-                        focused = index == focusIndex,
-                        onClick = item.onClick,
-                        onHover = { onHoverItem(index) },
-                    )
-                }
+            if (title.isNotEmpty()) {
+                Text(
+                    text = title,
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = tokens.menuTitleFontSize,
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = Tokens.MENU_TITLE_SHADOW_ALPHA),
+                            offset = Offset(0f, titleShadowPx * 0.3f),
+                            blurRadius = titleShadowPx,
+                        ),
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = tokens.menuTitleMaxWidth)
+                        .padding(end = tokens.menuTitleGap),
+                )
+            }
+            items.forEachIndexed { index, item ->
+                MenuChip(
+                    label = item.label,
+                    focused = index == focusIndex,
+                    onClick = item.onClick,
+                    onHover = { onHoverItem(index) },
+                )
             }
         }
     }
@@ -607,7 +607,13 @@ private fun MenuChip(
         modifier = Modifier
             .height(tokens.menuItemHeight)
             .clip(tokens.menuItemShape)
-            .background(Color.White.copy(alpha = plateAlpha))
+            // 常驻的一层淡黑：顶部没有遮罩了，白字得自己带点底
+            .background(
+                Color.Black.copy(alpha = Tokens.MENU_CHIP_REST_ALPHA),
+                tokens.menuItemShape,
+            )
+            // 焦点项在这层之上再加白光底（应用格同款 10%）
+            .background(Color.White.copy(alpha = plateAlpha), tokens.menuItemShape)
             .border(tokens.focusBorder, Color.White.copy(alpha = borderAlpha), tokens.menuItemShape)
             .bringIntoViewRequester(bring)
             .pointerInput(label) {
