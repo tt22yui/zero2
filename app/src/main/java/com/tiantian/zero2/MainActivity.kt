@@ -175,14 +175,23 @@ private fun HomeScreen(reloadSignal: Int) {
 
     // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）
     LaunchedEffect(reloadSignal) {
-        val list = try {
+        val snapshot = try {
             InstalledApps.load(context)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 下一次 onResume（或组合离开）会取消这次扫描。取消必须原样抛出去：
+            // 若在这里吞掉，下面就会把空列表写进 apps，和新一次扫描的结果赛跑 ——
+            // 从设置按 HOME 回到桌面时两个 reloadSignal 挨得近，就会偶发
+            // 「没有找到可启动的应用」。
+            throw e
         } catch (e: Exception) {
-            emptyList()
+            // 真正的读取失败：留着上一版列表，别让屏幕假装一个应用都没有
+            null
         }
-        apps = list
+        if (snapshot != null) {
+            apps = snapshot
+            orderVersion++
+        }
         loaded = true
-        orderVersion++
     }
 
     // 排序：先按隐藏集合筛掉不可见的，剩下的完全交给 frecency。
