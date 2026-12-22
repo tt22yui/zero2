@@ -65,6 +65,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.tiantian.zero2.R
+import com.tiantian.zero2.data.AppCache
 import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.AppPrefs
 import com.tiantian.zero2.data.InstalledApps
@@ -75,6 +76,9 @@ import com.tiantian.zero2.ui.Frecency
 import com.tiantian.zero2.ui.HomeRow
 import com.tiantian.zero2.ui.LocalTokens
 import com.tiantian.zero2.ui.Tokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /**
@@ -91,6 +95,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 第一帧之前同步读一次磁盘快照（上一次会话或开机预热落下的）：有缓存就直接把桌面
+        // 画出来，不再闪一段「正在读取应用」。它只是旧数据，紧接着的 onResume 会完整重扫校正。
+        // 读不到（首装 / 文件损坏）就是空列表，首帧走加载动画。
+        val warm = try {
+            AppCache.read(applicationContext)
+        } catch (e: Exception) {
+            emptyList()
+        }
         setContent {
             // 尺寸换算系数只跟「屏宽多少 dp」有关，与 dpi 无关：
             // 1080p@240dpi → 1280dp → 0.667（等于原来的 ÷1.5）；1080p@320dpi → 960dp → 0.5。
@@ -98,7 +110,7 @@ class MainActivity : ComponentActivity() {
             val screenWidthDp = LocalConfiguration.current.screenWidthDp
             val tokens = remember(screenWidthDp) { Tokens.forScreenWidthDp(screenWidthDp) }
             CompositionLocalProvider(LocalTokens provides tokens) {
-                HomeScreen(reloadSignal = reloadSignal.intValue)
+                HomeScreen(reloadSignal = reloadSignal.intValue, initialApps = warm)
             }
         }
     }
@@ -114,14 +126,14 @@ class MainActivity : ComponentActivity() {
 private const val HINT_MS = 2200L
 
 @Composable
-private fun HomeScreen(reloadSignal: Int) {
+private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
     val context = LocalContext.current
     val tokens = LocalTokens.current
     val frecency = remember { Frecency() }
     val prefs = remember { AppPrefs(context) }
 
-    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
-    var loaded by remember { mutableStateOf(false) }
+    var apps by remember { mutableStateOf(initialApps) }
+    var loaded by remember { mutableStateOf(initialApps.isNotEmpty()) }
     var orderVersion by remember { mutableIntStateOf(0) }
     var focusedPackage by remember { mutableStateOf<String?>(null) }
     var hint by remember { mutableStateOf<String?>(null) }
@@ -174,10 +186,12 @@ private fun HomeScreen(reloadSignal: Int) {
         menuIndex = 0
     }
 
-    // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）
+    // 读真实应用列表：取色与图标解码都在 IO 线程（见 InstalledApps.load）。
+    // 传入上一份列表，未更新的包直接复用图标与主色，只重新查 PackageManager。
     LaunchedEffect(reloadSignal) {
+        val previous = apps
         val snapshot = try {
-            InstalledApps.load(context)
+            InstalledApps.load(context, previous)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // 下一次 onResume（或组合离开）会取消这次扫描。取消必须原样抛出去：
             // 若在这里吞掉，下面就会把空列表写进 apps，和新一次扫描的结果赛跑 ——
@@ -191,6 +205,15 @@ private fun HomeScreen(reloadSignal: Int) {
         if (snapshot != null) {
             apps = snapshot
             orderVersion++
+            // 结果真的变了才落盘；写入不跟着本次 effect 被取消（原子替换由 AppCache 保证）
+            if (!sameApps(snapshot, previous)) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    try {
+                        AppCache.write(context, snapshot)
+                    } catch (e: Exception) {
+                    }
+                }
+            }
         }
         loaded = true
     }
@@ -802,3 +825,26 @@ private fun ClockOverlay(modifier: Modifier = Modifier) {
 }
 
 private val WEEK_CN = charArrayOf('日', '一', '二', '三', '四', '五', '六')
+
+/**
+ * 两次扫描结果是否等价：只比会影响画面的字段（包名、名字、主色、入口、更新时间、
+ * 有无图标），不比 Bitmap 引用或 Intent 结构 —— 决定要不要重写磁盘缓存。
+ */
+private fun sameApps(a: List<AppEntry>, b: List<AppEntry>): Boolean {
+    if (a === b) return true
+    if (a.size != b.size) return false
+    for (i in a.indices) {
+        val x = a[i]
+        val y = b[i]
+        if (x.packageName != y.packageName ||
+            x.label != y.label ||
+            x.accent != y.accent ||
+            x.activityName != y.activityName ||
+            x.updatedAt != y.updatedAt ||
+            (x.icon == null) != (y.icon == null)
+        ) {
+            return false
+        }
+    }
+    return true
+}

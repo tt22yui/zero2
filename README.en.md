@@ -19,6 +19,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 - **Background as a pure function**: the colour band depends only on the *set* of icon accent colours of installed apps. Usage, ordering and focus never affect it — reorder the list and the background stays pixel-identical.
 - **Real app list**: resolved through `PackageManager`, icons decoded to bitmaps, accent colours sampled on an IO thread. Nothing is hardcoded.
 - **Frecency ordering**: frequently used apps move forward, 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app.
+- **On-disk app-list cache**: scan results are written to `filesDir/app_cache/` (index + raw icon pixels), so a cold start paints the populated desktop on its very first frame instead of flashing the loading state. Every return to the launcher still rescans in the background and reuses icons and accents for unchanged packages; `BOOT_COMPLETED` also pre-warms the cache once at boot.
 - **Adaptive icon**: three layers (background / foreground / monochrome), a fallback for API 23–25, and a 320×180 TV banner.
 - **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
 - **Remote and mouse both work**: D-pad to move, Enter to open, hover to focus.
@@ -59,12 +60,13 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Four unit tests pin down the invariants most likely to break silently:
+Five unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
 - `BatteryTest` — the "device really has a battery" check: a real phone (with voltage or temperature) passes, a box faking `present=true` with zero voltage and temperature is rejected.
 - `EmptyStateTest` — the loading wave and ellipsis phases: peak / fall keyframes land where they should and every phase stays inside its range.
+- `AppCacheCodecTest` — the app-cache index codec: field-for-field round trips (including escaped characters), with bad lines and wrong headers skipped.
 
 ### Install
 
@@ -103,6 +105,8 @@ Left of the gear, a battery icon and percentage appear when the device really ha
 The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
 
 When there is not a single launchable app, the empty state takes over: while the initial scan runs, four white blocks rise and fall in a wave, the name bar pulses and the ellipsis blinks; once the scan finishes empty it settles into a static "seed" (dashed box + four white blocks + name placeholder bar) with copy and an `↑` hint to system settings. **The empty list has no looping animation at all** — a still screen that keeps moving reads as still loading.
+
+The app list is cached on disk (`filesDir/app_cache/`: an `index.txt` index plus `icons/<pkg>.bin` raw ARGB pixels). A cold start synchronously reads the snapshot before `setContent`, so the very first frame is already the populated desktop; the full scan on `onResume` then corrects it, reusing icon and accent whenever `lastUpdateTime` has not changed and rewriting the cache atomically only when something really changed. A `BOOT_COMPLETED` receiver pre-warms the cache in the background after boot (`BootReceiver`, `goAsync`), so even after the process was reclaimed the first launch reads a fresh snapshot. Icons are stored as raw pixels rather than PNG: the cold start decodes them synchronously on the main thread, and a dozen PNG decodes cost nearly a second on old hardware, while raw pixels are just one `createBitmap` copy.
 
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
 
@@ -201,8 +205,10 @@ zero2/
 │       │   ├── res/             # three icon layers + fallback + banner + strings/themes/colors
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
-│       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling
+│       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling (reuses cached icons)
 │       │       ├── data/AppPrefs.kt       # hidden set (SharedPreferences)
+│       │       ├── data/AppCache.kt       # on-disk app-list cache (index + raw pixel icons)
+│       │       ├── data/BootReceiver.kt   # boot-time cache pre-warm (BOOT_COMPLETED)
 │       │       ├── data/Battery.kt        # battery reading + "real battery" check
 │       │       └── ui/
 │       │           ├── Theme.kt           # design tokens and screen-width scaling
@@ -211,7 +217,7 @@ zero2/
 │       │           ├── EmptyState.kt      # empty seed + loading wave
 │       │           ├── BatteryIndicator.kt# top-right battery icon + percentage
 │       │           └── Frecency.kt        # ordering (14-day half-life)
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # single module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
@@ -239,7 +245,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 | 3 | Action bar | **Done**: opened by `MENU` / right-click / long-press; hide / uninstall / restore, hidden set persisted via `AppPrefs` |
 | 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
 | 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |
-| 6 | Launch on boot | `HOME` is declared; add `BOOT_COMPLETED` to pre-warm colours |
+| 6 | Launch on boot | **Done**: `BOOT_COMPLETED` pre-warms the app cache (`BootReceiver` → `AppCache`); cold start reads the snapshot on its first frame |
 | 7 | In-app updates | Self-hosted channel; define the manifest format and signature check first |
 | 8 | Move background generation off the main thread | `produceState` + `Dispatchers.Default`, mind the fade timing and first frame |
 | 9 | No recomposition while scrolling | Read the animation value in the draw phase; memoize `AppCell` lambdas; give `AppEntry` a stable `equals` |

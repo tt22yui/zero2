@@ -16,6 +16,9 @@ import kotlinx.coroutines.withContext
  *
  * [accent] 是这个图标的主色（原始值，未做亮度/饱和度压制）；
  * 背景层把它压成色标，图标衬底用它，两边共用同一份，不再各算一次。
+ *
+ * [activityName] 与 [updatedAt] 只服务缓存：前者让落盘后的条目能重新找回入口，
+ * 后者（`PackageInfo.lastUpdateTime`）是「图标 / 主色还能不能复用」的新鲜度判据。
  */
 data class AppEntry(
     val packageName: String,
@@ -23,6 +26,8 @@ data class AppEntry(
     val icon: Bitmap?,
     val accent: Int,
     val launchIntent: Intent?,
+    val activityName: String = "",
+    val updatedAt: Long = 0L,
 )
 
 /**
@@ -57,10 +62,18 @@ object InstalledApps {
      * 用 [Intent.CATEGORY_LAUNCHER] 而不是 LEANBACK_LAUNCHER：老盒子上电视应用
      * 不一定声明 leanback 分类，但一定有 launcher 入口；只要能在电视上点开，
      * 就该出现在桌面上。
+     *
+     * [previous] 是上一份结果（内存里的旧列表或磁盘缓存读出来的快照）：同一个包
+     * 若 `lastUpdateTime` 没变且手上有图标，就直接复用它的图标与主色，跳过自适应图标
+     * 渲染和逐像素抽样 —— 重扫最贵的就是这两步。名字与入口每次仍从 PackageManager 取新的。
      */
-    suspend fun load(context: Context): List<AppEntry> = withContext(Dispatchers.IO) {
+    suspend fun load(
+        context: Context,
+        previous: List<AppEntry> = emptyList(),
+    ): List<AppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val nativeSettings = nativeSettingsPackage(pm)
+        val cachedByPackage = previous.associateBy { it.packageName }
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = try {
             @Suppress("DEPRECATION")
@@ -84,22 +97,42 @@ object InstalledApps {
             } catch (e: Exception) {
                 pkg
             }
-            val drawable = try {
-                info.loadIcon(pm)
-            } catch (e: Exception) {
-                null
+            val updatedAt = lastUpdateTimeOf(pm, pkg)
+            val cached = cachedByPackage[pkg]
+            val icon: Bitmap?
+            val accent: Int
+            if (cached != null && updatedAt != 0L && cached.updatedAt == updatedAt && cached.icon != null) {
+                icon = cached.icon
+                accent = cached.accent
+            } else {
+                val drawable = try {
+                    info.loadIcon(pm)
+                } catch (e: Exception) {
+                    null
+                }
+                icon = drawable?.let { toBitmap(it, ICON_PX) }
+                accent = accentOf(icon)
             }
-            val bitmap = drawable?.let { toBitmap(it, ICON_PX) }
 
             result += AppEntry(
                 packageName = pkg,
                 label = label,
-                icon = bitmap,
-                accent = accentOf(bitmap),
+                icon = icon,
+                accent = accent,
                 launchIntent = launchIntentOf(pm, pkg, activityInfo.name),
+                activityName = activityInfo.name,
+                updatedAt = updatedAt,
             )
         }
         result
+    }
+
+    /** 包的最近更新时间；取不到返回 0，调用方会把它当作「不可复用」走重新解码 */
+    private fun lastUpdateTimeOf(pm: PackageManager, pkg: String): Long = try {
+        @Suppress("DEPRECATION")
+        pm.getPackageInfo(pkg, 0).lastUpdateTime
+    } catch (e: Exception) {
+        0L
     }
 
     /**
@@ -128,7 +161,15 @@ object InstalledApps {
             null
         }
         if (fromPm != null) return fromPm
-        if (activityName.isBlank()) return null
+        return explicitLaunchIntent(pkg, activityName)
+    }
+
+    /**
+     * 不走 PackageManager 的显式入口：直接用包名 + activity 名拼出来。
+     * 读磁盘缓存时用它，省掉每个包一次 binder 调用；后台重扫完成后会被系统 intent 替换。
+     */
+    internal fun explicitLaunchIntent(pkg: String, activityName: String): Intent? {
+        if (pkg.isBlank() || activityName.isBlank()) return null
         return Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(pkg, activityName)

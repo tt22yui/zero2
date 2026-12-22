@@ -19,6 +19,7 @@
 - **背景是纯函数**：色带只由「已安装应用的图标主色集合」决定。用哪个应用、用得多少、焦点在哪，都不影响背景的颜色与排列——顺序变了背景也逐像素不变。
 - **真实应用列表**：走 `PackageManager` 查 launcher activity，图标解码成 Bitmap，主色在 IO 线程抽。不是预设名单。
 - **frecency 排序**：常用应用往前推，半衰期 14 天，同分按拼音再按包名。只在回到桌面那一刻重排，打开应用时顺序不动。
+- **应用列表落盘缓存**：扫描结果写到 `filesDir/app_cache/`（索引 + 图标原始像素），冷启动第一帧直接读缓存把桌面画出来，不再先闪加载动画；每次回到桌面仍会后台重扫校正，未更新的包复用图标与主色，开机 `BOOT_COMPLETED` 也会后台预热一次。
 - **自适应图标**：三层（背景 / 前景 / 单色）+ API 23~25 回落 + 320×180 电视横幅。
 - **尺寸跟随屏宽**：所有尺寸按 `屏宽dp / 1920` 换算，不同 dpi 的盒子上屏宽占比一致，不会出现「换个盒子一屏少两个图标」。
 - **遥控器与鼠标都能用**：方向键走位，Enter 打开，鼠标悬停即聚焦。
@@ -59,12 +60,13 @@ export ANDROID_HOME=<Android SDK 目录>
 ./gradlew :app:testDebugUnitTest
 ```
 
-四个单元测试钉住了最容易悄悄坏掉的约定：
+五个单元测试钉住了最容易悄悄坏掉的约定：
 
 - `BackdropArtTest` —— 背景的色标序列、签名、逐像素结果都只是「颜色多重集」的函数，与输入排列无关；增删一个应用必须让签名改变。
 - `TokensTest` —— `Tokens.forScreenWidthDp` 的换算在 1080p @ 240dpi 下与旧的「写死 1.5」逐 token 等价。
 - `BatteryTest` —— 「设备真带电池」的判定：真手机（有电压或温度）算有电池，假装 `present=true` 但电压温度全 0 的盒子被拒。
 - `EmptyStateTest` —— 加载中波浪与省略号的相位：峰值 / 回落关键帧位置准确，所有时刻都落在取值区间内。
+- `AppCacheCodecTest` —— 应用缓存索引的编解码：逐字段往返一致（含转义字符），坏行与错误版本头直接跳过。
 
 ### 安装到电视
 
@@ -101,6 +103,8 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 设置按钮左侧在设备真有电池时显示电量（图标 + 百分比，≤15% 变红）；无电池的盒子不显示，也不给设置按钮让位。判定不只看 `present`：还要求电压或温度非零，挡掉那些上报 `present=true` 但电压温度全 0 的盒子。它是只读状态，不参与焦点，操作栏打开时随齿轮一起收起。
 
 一个可启动的应用都没有时显示空状态：启动扫描期间四块白块依次起伏成波浪、名字条呼吸、省略号渐显；扫描结束仍为空就切成静态的「种子」（虚线框 + 四块白块 + 名字占位条）配说明文案，并提示 `↑` 可直达系统设置。**空列表不挂任何循环动画**——静下来的一屏如果还在动，会被当成还在加载。
+
+应用列表会落盘缓存（`filesDir/app_cache/`：`index.txt` 索引 + `icons/<包名>.bin` 原始 ARGB 像素）。冷启动在 `setContent` 之前同步读一次快照，第一帧就是带应用的桌面；随后 `onResume` 的完整扫描覆盖校正，`lastUpdateTime` 没变的包直接复用图标与主色，结果真变了才原子重写缓存。`BOOT_COMPLETED` 接收器在开机后后台预热一次（`BootReceiver`，`goAsync`），进程被回收后再进桌面也能读到最新快照。图标存原始像素而非 PNG：主线程冷启动要同步解，十几张 PNG 在老机上解码近一秒，原始像素只是一次 `createBitmap` 拷贝。
 
 齿轮能直达的那个设置应用（`ACTION_SETTINGS` 解析到的包，这台盒子上是 AOSP 的 `com.android.settings`）**不再出现在桌面列表里**，同一个入口不摆两遍。按解析结果剔除而不是写死包名，厂商改了设置包名也不会漏；盒子上另装的 TV 版设置（`com.android.tv.settings`）是独立入口，照常显示。
 
@@ -201,8 +205,10 @@ zero2/
 │       │   ├── res/             # 图标三层 + 回落 + 横幅 + strings/themes/colors
 │       │   └── java/com/tiantian/zero2/
 │       │       ├── MainActivity.kt        # 壳层：时钟、按键、启动应用、重排时机
-│       │       ├── data/InstalledApps.kt  # PackageManager 查询 + 图标解码 + 主色抽样
+│       │       ├── data/InstalledApps.kt  # PackageManager 查询 + 图标解码 + 主色抽样（复用旧图标）
 │       │       ├── data/AppPrefs.kt       # 隐藏集合（SharedPreferences）
+│       │       ├── data/AppCache.kt       # 应用列表磁盘缓存（索引 + 原始像素图标）
+│       │       ├── data/BootReceiver.kt   # 开机预热缓存（BOOT_COMPLETED）
 │       │       ├── data/Battery.kt        # 电量读取与「真带电池」判定
 │       │       └── ui/
 │       │           ├── Theme.kt           # 设计 token 与屏宽换算
@@ -211,7 +217,7 @@ zero2/
 │       │           ├── EmptyState.kt      # 空状态种子 + 加载波浪
 │       │           ├── BatteryIndicator.kt# 右上角电量图标与百分比
 │       │           └── Frecency.kt        # 排序（半衰期 14 天）
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # 单 module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
@@ -239,7 +245,7 @@ zero2/
 | 3 | 操作栏 | **已实现**：`MENU` / 右键 / 长按打开，隐藏 / 卸载 / 恢复隐藏，隐藏集合走 `AppPrefs` 落盘 |
 | 4 | 背景色标持久化 | 冷启动不必重新取色，开机就是昨天那个天色 |
 | 5 | V2 / V3 | 应用超过三十个时单排要滚很远，先量真实机器上的数量再定 |
-| 6 | 开机启动 | `HOME` 已声明，补 `BOOT_COMPLETED` 预热取色，别让首帧空着 |
+| 6 | 开机启动 | **已实现**：`BOOT_COMPLETED` 预热应用缓存（`BootReceiver` → `AppCache`），冷启动第一帧直接读快照 |
 | 7 | 在线升级 | 自建下载通道，先定升级清单格式与签名校验 |
 | 8 | 背景生成挪到后台 | `produceState` + `Dispatchers.Default`，注意淡入时序与首帧 |
 | 9 | 滚动期不重组 | 渐隐改为绘制期读动画值，`AppCell` 的 lambda 加 `remember`，给 `AppEntry` 稳定的 `equals` |

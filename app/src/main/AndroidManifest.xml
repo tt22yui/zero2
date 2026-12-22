@@ -9,6 +9,9 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- 开机预热应用缓存：BOOT_COMPLETED 需要这个普通权限 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- 包可见性（targetSdk 30+ 生效）：不声明这一段，queryIntentActivities
          在还不是默认桌面时只能看到 0~3 个应用，用户就永远没机会把本应用设成默认桌面。
          这里只要 launcher 入口，越窄越好。 -->
@@ -26,6 +29,17 @@
         android:label="@string/app_name"
         android:supportsRtl="false"
         android:theme="@style/Theme.Zero2">
+
+        <!-- 开机预热：BOOT_COMPLETED 后在后台扫一次应用并写盘，第一次进桌面直接读快照。
+             只收系统广播；exported=false 下系统广播仍能送达，非系统来源发不进来。 -->
+        <receiver
+            android:name=".data.BootReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- icon / banner 在 activity 层再写一遍：ATV 原生 launcher 会回落到 application
              层，但部分第三方 TV 桌面和盒子商店只读 leanback-launchable-activity 这一层，
