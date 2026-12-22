@@ -23,6 +23,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 - **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
 - **Remote and mouse both work**: D-pad to move, Enter to open, hover to focus.
 - **Battery only where there is one**: a battery icon and percentage sit left of the top-right settings button, turning red at ≤15%; shown only when the device really has a battery — a TV box shows nothing and reserves no space.
+- **An empty desktop still has a face**: with no launchable apps, the centre shows a "seed" — a 176 dashed box holding four white blocks plus a name placeholder bar, with copy and an `↑` hint to system settings underneath. The empty list is completely still; only the initial "Reading apps" scan animates.
 - **Almost no dependencies**: Compose, core-ktx and coroutines. No leanback — focus handling is written by hand.
 
 ## Getting started
@@ -58,11 +59,12 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Three unit tests pin down the invariants most likely to break silently:
+Four unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
 - `BatteryTest` — the "device really has a battery" check: a real phone (with voltage or temperature) passes, a box faking `present=true` with zero voltage and temperature is rejected.
+- `EmptyStateTest` — the loading wave and ellipsis phases: peak / fall keyframes land where they should and every phase stays inside its range.
 
 ### Install
 
@@ -100,6 +102,8 @@ Left of the gear, a battery icon and percentage appear when the device really ha
 
 The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
 
+When there is not a single launchable app, the empty state takes over: while the initial scan runs, four white blocks rise and fall in a wave, the name bar pulses and the ellipsis blinks; once the scan finishes empty it settles into a static "seed" (dashed box + four white blocks + name placeholder bar) with copy and an `↑` hint to system settings. **The empty list has no looping animation at all** — a still screen that keeps moving reads as still loading.
+
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
 
 ## Design
@@ -118,6 +122,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 40 padding each side, 20 between, each carrying an 18% black rest fill; title at the same size in 68% white with a text shadow |
 | Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
 | Battery | Left of the top-right gear: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery |
+| Empty state | Seed box 176, radius 34 (17% white dashed outline, radial fill 5%→1.5% white); four 30×30 white blocks, radius 8, gap 11 (28% white at rest); name bar 140×16, 24 below the box; copy main 40/500 (90% white), sub 26 (46% white), keycap 38×34 + "Open settings" 22 (34% white) |
 | Canvas | `#0D1016` |
 
 ### Why the background is a function of the visible app set
@@ -198,12 +203,15 @@ zero2/
 │       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
 │       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling
 │       │       ├── data/AppPrefs.kt       # hidden set (SharedPreferences)
+│       │       ├── data/Battery.kt        # battery reading + "real battery" check
 │       │       └── ui/
 │       │           ├── Theme.kt           # design tokens and screen-width scaling
 │       │           ├── Backdrop.kt        # stops / hue sort / signature / drawing + fade
 │       │           ├── HomeRow.kt         # single row + focus + scroll + edge fades
+│       │           ├── EmptyState.kt      # empty seed + loading wave
+│       │           ├── BatteryIndicator.kt# top-right battery icon + percentage
 │       │           └── Frecency.kt        # ordering (14-day half-life)
-│       └── test/                # BackdropArtTest / TokensTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # single module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10

@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppEntry
@@ -71,6 +70,7 @@ import com.tiantian.zero2.data.AppPrefs
 import com.tiantian.zero2.data.InstalledApps
 import com.tiantian.zero2.ui.Backdrop
 import com.tiantian.zero2.ui.BatteryIndicator
+import com.tiantian.zero2.ui.EmptyState
 import com.tiantian.zero2.ui.Frecency
 import com.tiantian.zero2.ui.HomeRow
 import com.tiantian.zero2.ui.LocalTokens
@@ -456,15 +456,10 @@ private fun HomeScreen(reloadSignal: Int) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 加载中 / 一个应用都没有：别让屏幕看着像挂了
+        // 加载中 / 一个应用都没有：加载中给波浪与呼吸，空列表只留静态的「种子」—— 
+        // 空列表不挂任何循环动画，动起来会让人以为还在加载
         if (!loaded || ordered.isEmpty()) {
-            Text(
-                text = if (!loaded) "正在读取应用…" else "没有找到可启动的应用",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = tokens.hintFontSize,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            EmptyState(loading = !loaded, modifier = Modifier.fillMaxSize())
         }
 
         ClockOverlay(Modifier.fillMaxSize())

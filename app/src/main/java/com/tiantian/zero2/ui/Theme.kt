@@ -129,6 +129,63 @@ data class Tokens(val dpPerDesignPx: Float) {
     /** 电量显示与设置按钮之间的间隔 */
     val batteryGap = dp(28f)
 
+    /* --------------------------------------------------------------- 空状态 */
+
+    /**
+     * 空桌面（方案 B「种子」）。只有「空列表」时才出现的静态画面：
+     * 一格 176 的虚线框里嵌四块白块（启动器图标母题），下面是名字占位条与说明文案。
+     *
+     * 位置与几何都对齐应用行：种子框中心落在应用行的中心（屏幕中心上移 rowOffsetY），
+     * 文案块起点相对屏幕几何中心下移 164（设计 y=704，行中心 480）。这样换 4:3 屏幕时
+     * 整体仍跟着应用行走，不会与应用行脱节。
+     */
+    val emptyBoxSize = dp(176f)
+    val emptyBoxCorner = dp(34f)
+    val emptyDashWidth = dp(2f)
+
+    /** 虚线的实/空长度（设计像素）：与原型 CSS `2px dashed` 的观感对齐 */
+    val emptyDashOn = dp(7f)
+    val emptyDashOff = dp(5f)
+
+    /** 四块白块：30×30、圆角 8、间距 11 */
+    val emptyBlockSize = dp(30f)
+    val emptyBlockCorner = dp(8f)
+    val emptyBlockShape = RoundedCornerShape(emptyBlockCorner)
+    val emptyBlockGap = dp(11f)
+
+    /** 名字占位条：140×16、圆角 8，距种子框 24 */
+    val emptyNameWidth = dp(140f)
+    val emptyNameHeight = dp(16f)
+    val emptyNameCorner = dp(8f)
+    val emptyNameShape = RoundedCornerShape(emptyNameCorner)
+
+    /** 名字条距种子框 24（名字条中心 = 行中心 + 176/2 + 24 + 16/2 = +120） */
+    val emptyNameTop = dp(24f)
+
+    /** 文案块顶边相对屏幕几何中心下移 164（设计 y 704） */
+    val emptyCopyOffsetY = dp(164f)
+
+    val emptyMainFontSize = sp(40f)
+    val emptyMainLetterSpacing = sp(2f)
+    val emptySubFontSize = sp(26f)
+    val emptyLetterSpacing = sp(1f)
+    val emptySubTop = dp(16f)
+    val emptyKeyHintTop = dp(26f)
+    val emptyKeyFontSize = sp(22f)
+
+    /** 键帽「↑」：38×34、圆角 8、描边 1.5、字 20，与提示文字间隔 10 */
+    val emptyKbdWidth = dp(38f)
+    val emptyKbdHeight = dp(34f)
+    val emptyKbdCorner = dp(8f)
+    val emptyKbdShape = RoundedCornerShape(emptyKbdCorner)
+    val emptyKbdBorder = dp(1.5f)
+    val emptyKbdFontSize = sp(20f)
+    val emptyKbdGap = dp(10f)
+
+    /** 加载文案里省略号三点：点与点间隔 4，主文案到第一个点 6（与原型一致） */
+    val emptyDotGap = dp(4f)
+    val emptyDotsLeading = dp(6f)
+
     /** 提示条（空列表 / 打不开应用时用它说话） */
     val hintFontSize = sp(26f)
     val hintPaddingH = dp(34f)
@@ -188,6 +245,51 @@ data class Tokens(val dpPerDesignPx: Float) {
         /** 低电量阈值（含）与告警色 */
         const val BATTERY_LOW_PERCENT = 15
         val BATTERY_LOW_COLOR = Color(0xFFFF6B6B)
+
+        /* ---- 空状态（方案 B「种子」）的透明度约定 ---- */
+
+        /** 虚线框描边：白 17% */
+        const val EMPTY_DASH_ALPHA = 0.17f
+
+        /** 框内径向底：中心 5% → 边缘 1.5% */
+        const val EMPTY_FILL_CENTER_ALPHA = 0.05f
+        const val EMPTY_FILL_EDGE_ALPHA = 0.015f
+
+        /** 四块白块：静止 28%；加载波浪时在 30% ~ 95% 之间起伏 */
+        const val EMPTY_BLOCK_ALPHA = 0.28f
+        const val EMPTY_BLOCK_WAVE_MIN = 0.30f
+        const val EMPTY_BLOCK_WAVE_PEAK = 0.95f
+        const val EMPTY_BLOCK_WAVE_FALL = 0.78f
+
+        /** 名字占位条：白 9%；加载时整体在 40% ~ 100% 呼吸 */
+        const val EMPTY_NAME_ALPHA = 0.09f
+        const val EMPTY_NAME_PULSE_MIN = 0.40f
+
+        /** 文案三档：主行 90%、副行 46%、键帽提示 34% */
+        const val EMPTY_MAIN_ALPHA = 0.90f
+        const val EMPTY_SUB_ALPHA = 0.46f
+        const val EMPTY_HINT_ALPHA = 0.34f
+        const val EMPTY_KBD_BORDER_ALPHA = 0.22f
+        const val EMPTY_KBD_TEXT_ALPHA = 0.55f
+
+        /** 主行文字阴影：黑 45%，blur 18、下偏 2（设计像素，按屏宽换算） */
+        const val EMPTY_SHADOW_ALPHA = 0.45f
+        const val EMPTY_SHADOW_BLUR_PX = 18f
+        const val EMPTY_SHADOW_OFFSET_Y_PX = 2f
+
+        /** 加载中文案省略号三点：静止 18% ↔ 亮 95% */
+        const val EMPTY_DOT_DIM_ALPHA = 0.18f
+        const val EMPTY_DOT_PEAK_ALPHA = 0.95f
+
+        /** 加载波浪：单块位移 7（设计像素）、周期 1500ms、相邻错开 130ms */
+        const val EMPTY_WAVE_OFFSET_PX = 7f
+        const val EMPTY_WAVE_PERIOD_MS = 1500
+        const val EMPTY_WAVE_STAGGER_MS = 130
+
+        /** 加载时名字条呼吸周期、省略号周期与错开 */
+        const val EMPTY_PULSE_PERIOD_MS = 1200
+        const val EMPTY_DOT_PERIOD_MS = 1200
+        const val EMPTY_DOT_STAGGER_MS = 180
 
         /**
          * 操作栏胶囊的常驻底色：一层很淡的黑。
