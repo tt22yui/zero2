@@ -70,6 +70,7 @@ import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.AppPrefs
 import com.tiantian.zero2.data.InstalledApps
 import com.tiantian.zero2.ui.Backdrop
+import com.tiantian.zero2.ui.BatteryIndicator
 import com.tiantian.zero2.ui.Frecency
 import com.tiantian.zero2.ui.HomeRow
 import com.tiantian.zero2.ui.LocalTokens
@@ -472,14 +473,21 @@ private fun HomeScreen(reloadSignal: Int) {
         // 操作栏占据顶部同一条带时把它收起来 —— 菜单是模态的，键都在菜单里走，
         // 齿轮压在遮罩下只会显得脏
         if (menuApp == null) {
-            SettingsButton(
-                focused = settingsFocused,
-                onClick = { openSettings() },
-                onFocus = { settingsFocused = true },
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 只有确认设备带电池才显示电量；没有电池的盒子这里不占位，
+                // 设置按钮位置与之前完全一致
+                BatteryIndicator(modifier = Modifier.padding(end = tokens.batteryGap))
+                SettingsButton(
+                    focused = settingsFocused,
+                    onClick = { openSettings() },
+                    onFocus = { settingsFocused = true },
+                )
+            }
         }
 
         // 操作栏：顶部横条，盖在应用行与时钟之上，但提示条仍在它上面

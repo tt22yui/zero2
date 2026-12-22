@@ -22,6 +22,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 - **Adaptive icon**: three layers (background / foreground / monochrome), a fallback for API 23–25, and a 320×180 TV banner.
 - **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
 - **Remote and mouse both work**: D-pad to move, Enter to open, hover to focus.
+- **Battery only where there is one**: a battery icon and percentage sit left of the top-right settings button, turning red at ≤15%; shown only when the device really has a battery — a TV box shows nothing and reserves no space.
 - **Almost no dependencies**: Compose, core-ktx and coroutines. No leanback — focus handling is written by hand.
 
 ## Getting started
@@ -57,10 +58,11 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Two unit tests pin down the invariants most likely to break silently:
+Three unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
+- `BatteryTest` — the "device really has a battery" check: a real phone (with voltage or temperature) passes, a box faking `present=true` with zero voltage and temperature is rejected.
 
 ### Install
 
@@ -94,6 +96,8 @@ The action menu is a per-app context menu reachable from three places: the `MENU
 
 The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
+Left of the gear, a battery icon and percentage appear when the device really has a battery (red at ≤15%); a box without one shows nothing and leaves the gear exactly where it was. The check does not trust `present` alone: voltage or temperature must also be non-zero, which rejects boxes that report `present=true` with zeros for both. It is read-only, never takes focus, and hides with the gear while the action bar is open.
+
 The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
 
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
@@ -113,6 +117,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Edge fade | width 150, `#080A0E` 85% → transparent |
 | Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 40 padding each side, 20 between, each carrying an 18% black rest fill; title at the same size in 68% white with a text shadow |
 | Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
+| Battery | Left of the top-right gear: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery |
 | Canvas | `#0D1016` |
 
 ### Why the background is a function of the visible app set

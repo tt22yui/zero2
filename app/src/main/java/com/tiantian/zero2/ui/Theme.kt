@@ -111,6 +111,24 @@ data class Tokens(val dpPerDesignPx: Float) {
     val settingsTop = dp(56f)
     val settingsEnd = dp(64f)
 
+    /* --------------------------------------------------------------- 电池电量 */
+
+    /**
+     * 右上角电量：放在设置按钮左边，与齿轮垂直居中。
+     * 只有确认设备带电池时才画（见 ui/BatteryIndicator.kt）。
+     *
+     * 图标 58×30、描边 3、百分比文字 30 号，体积与 40 的齿轮图标同一档。
+     */
+    val batteryIconWidth = dp(58f)
+    val batteryIconHeight = dp(30f)
+    val batteryStroke = dp(3f)
+    val batteryFontSize = sp(30f)
+    val batteryFontSpacing = sp(1f)
+    val batteryTextGap = dp(12f)
+
+    /** 电量显示与设置按钮之间的间隔 */
+    val batteryGap = dp(28f)
+
     /** 提示条（空列表 / 打不开应用时用它说话） */
     val hintFontSize = sp(26f)
     val hintPaddingH = dp(34f)
@@ -163,6 +181,13 @@ data class Tokens(val dpPerDesignPx: Float) {
         const val UNFOCUSED_ALPHA = 0.74f
 
         const val WATERMARK_ALPHA = 0.40f
+
+        /** 电量显示与失焦时的设置按钮同一档透明度 */
+        const val BATTERY_ALPHA = 0.74f
+
+        /** 低电量阈值（含）与告警色 */
+        const val BATTERY_LOW_PERCENT = 15
+        val BATTERY_LOW_COLOR = Color(0xFFFF6B6B)
 
         /**
          * 操作栏胶囊的常驻底色：一层很淡的黑。

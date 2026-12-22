@@ -53,6 +53,13 @@ class TokensTest {
         Token("clockFontSpacing", t.clockFontSpacing.value, 2f),
         Token("watermarkFontSize", t.watermarkFontSize.value, 20f),
         Token("watermarkRight", t.watermarkRight.value, 112f),
+        Token("batteryIconWidth", t.batteryIconWidth.value, 58f),
+        Token("batteryIconHeight", t.batteryIconHeight.value, 30f),
+        Token("batteryStroke", t.batteryStroke.value, 3f),
+        Token("batteryFontSize", t.batteryFontSize.value, 30f),
+        Token("batteryFontSpacing", t.batteryFontSpacing.value, 1f),
+        Token("batteryTextGap", t.batteryTextGap.value, 12f),
+        Token("batteryGap", t.batteryGap.value, 28f),
         Token("hintFontSize", t.hintFontSize.value, 26f),
         Token("hintPaddingH", t.hintPaddingH.value, 34f),
         Token("hintPaddingV", t.hintPaddingV.value, 16f),
@@ -193,10 +200,11 @@ class TokensTest {
         val dps: List<Dp> = listOf(
             tokens.cellWidth, tokens.cellHeight, tokens.iconSize, tokens.rowPadding,
             tokens.nameMaxWidth, tokens.clockStart, tokens.edgeWidth, tokens.hintBottom,
+            tokens.batteryIconWidth, tokens.batteryIconHeight, tokens.batteryGap,
         )
         val sps: List<TextUnit> = listOf(
             tokens.nameFontSize, tokens.clockFontSize, tokens.clockDateFontSize,
-            tokens.watermarkFontSize, tokens.hintFontSize,
+            tokens.watermarkFontSize, tokens.hintFontSize, tokens.batteryFontSize,
         )
         assertTrue(dps.all { it.value > 0f })
         assertTrue(sps.all { it.value > 0f })
