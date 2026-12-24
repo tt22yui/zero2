@@ -61,8 +61,8 @@ import kotlin.math.roundToInt
  * [focusVisible] 为 false 时（焦点在操作栏或右上角设置上）只收起高亮，滚动位置保持不动，
  * 让屏幕上同一时刻只有一个控件显示焦点。
  *
- * [onContextMenu] 是操作栏的入口：遥控器 MENU 键、鼠标右键、鼠标长按三条路都汇到这里，
- * 具体弹什么由调用方决定。
+ * [onContextMenu] 是操作栏的入口：遥控器 MENU 键与长按 OK、鼠标右键、鼠标长按四条路
+ * 都汇到这里，具体弹什么由调用方决定。
  */
 @Composable
 fun HomeRow(
@@ -224,8 +224,8 @@ private fun AppCell(
             .pointerInput(app.packageName) {
                 detectTapGestures(
                     onTap = { onClick() },
-                    // 鼠标长按等同右键。遥控器长按 OK 不会走到这里 —— 按键事件不产生
-                    // 指针事件，遥控器那条路走 MENU 键。
+                    // 鼠标长按等同右键。遥控器长按 OK 不产生指针事件，走的是
+                    // MainActivity 里的按键计时器，和 MENU 键汇到同一个 openMenu。
                     onLongPress = { onContextMenu() },
                 )
             }

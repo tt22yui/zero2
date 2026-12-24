@@ -91,12 +91,12 @@ You can also open the app on the TV and choose "Always" when prompted.
 | `←` / `→` | Move focus; the row scrolls so the focused tile stays centered |
 | `↑` | Move focus to the settings button in the top-right corner |
 | `↓` | Move focus from the settings button back to the app row |
-| `Enter` / `OK` / `DPAD_CENTER` | Launch the focused app; open system settings when the settings button has focus |
+| `Enter` / `OK` / `DPAD_CENTER` | Short-press to launch the focused app (open system settings when the settings button has focus); long-press to open the action menu |
 | `MENU` | Open the action menu for the focused app |
 | Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
 | Mouse right-click / long-press | Open the action menu |
 
-The action menu is a per-app context menu reachable from three places: the `MENU` key, a right-click, or a long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
+The action menu is a per-app context menu reachable from four places: the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
 The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
@@ -242,7 +242,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 | --- | --- | --- |
 | 1 | Open animation | Measure the tile, fly the icon to screen center, then `startActivity` |
 | 2 | Persist frecency | Store `records` in SharedPreferences as `pkg → score\|lastUsedMs\|launches` |
-| 3 | Action bar | **Done**: opened by `MENU` / right-click / long-press; hide / uninstall / restore, hidden set persisted via `AppPrefs` |
+| 3 | Action bar | **Done**: opened by `MENU` / long-press `OK` / right-click / mouse long-press; hide / uninstall / restore, hidden set persisted via `AppPrefs` |
 | 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
 | 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |
 | 6 | Launch on boot | **Done**: `BOOT_COMPLETED` pre-warms the app cache (`BootReceiver` → `AppCache`); cold start reads the snapshot on its first frame |

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.CubicBezierEasing
@@ -39,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +80,10 @@ import com.tiantian.zero2.ui.HomeRow
 import com.tiantian.zero2.ui.LocalTokens
 import com.tiantian.zero2.ui.Tokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
@@ -124,6 +130,13 @@ class MainActivity : ComponentActivity() {
 
 /** 一个提示最多挂多久 */
 private const val HINT_MS = 2200L
+
+/** 长按 OK 的判定状态。普通对象而非 State：按键路径上改它不该触发重组 */
+private class OkPressState {
+    var pressed = false
+    var longFired = false
+    var timer: Job? = null
+}
 
 @Composable
 private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
@@ -366,6 +379,21 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
         }
     }
 
+    // 长按 OK 弹操作栏：Compose 的按键回调只有 KeyDown/KeyUp，没有现成的长按事件。
+    // 又因为「打开应用」一旦在 KeyDown 就执行便无法撤销，所以 OK 的确认统一放到 KeyUp：
+    // 按下先起计时器，先抬键是短按（打开应用/选菜单项），先到时限是长按（弹操作栏）。
+    val scope = rememberCoroutineScope()
+    val okPress = remember { OkPressState() }
+    val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
+    // 计时器到点时读最新的焦点与菜单状态：长按期间仍可用方向键改焦点
+    val onOkLongPress by rememberUpdatedState {
+        if (menuApp == null) {
+            val entry = ordered.getOrNull(focusIndex)
+            if (entry == null) showHint("没有可操作的应用") else openMenu(entry)
+        }
+        // 菜单已经开着就不重复打开，免得把用户选到一半的菜单重置
+    }
+
     val focusRequester = remember { FocusRequester() }
     // 抢焦点的正确时机是「布局完成之后」：LaunchedEffect 在首帧有可能早于节点附着，
     // 那样 requestFocus 会抛 IllegalStateException，遥控器就再也不响应了。
@@ -384,72 +412,109 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
             }
             .focusRequester(focusRequester)
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val isOk = event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter
 
-                if (menuApp != null) {
-                    // 菜单横排在顶部：左右选，上下/MENU/BACK 都退出（回到应用行）。
-                    // 其余键一律吞掉，避免在浮层上误触发底下的桌面
-                    when (event.key) {
-                        Key.DirectionLeft -> {
-                            menuIndex = (menuFocus - 1).coerceAtLeast(0)
+                if (isOk) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            // 只有首次按下才起计时器。系统长按会连发 repeat，
+                            // 若每次重复都重置计时器，长按就永远到不了时限。
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                okPress.timer?.cancel()
+                                okPress.pressed = true
+                                okPress.longFired = false
+                                okPress.timer = scope.launch {
+                                    delay(longPressMs)
+                                    okPress.longFired = true
+                                    onOkLongPress()
+                                }
+                            }
                             true
                         }
 
-                        Key.DirectionRight -> {
-                            menuIndex = (menuFocus + 1).coerceAtMost(menuItems.lastIndex.coerceAtLeast(0))
-                            true
-                        }
-
-                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            menuItems.getOrNull(menuFocus)?.onClick?.invoke()
-                            true
-                        }
-
-                        Key.Menu, Key.Back, Key.DirectionUp, Key.DirectionDown -> {
-                            closeMenu()
-                            true
-                        }
-
-                        else -> true
-                    }
-                } else {
-                    when (event.key) {
-                        Key.DirectionUp -> {
-                            settingsFocused = true
-                            true
-                        }
-
-                        Key.DirectionDown -> {
-                            settingsFocused = false
-                            true
-                        }
-
-                        Key.DirectionLeft -> {
-                            // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
-                            settingsFocused = false
-                            move(-1)
-                            true
-                        }
-
-                        Key.DirectionRight -> {
-                            settingsFocused = false
-                            move(1)
-                            true
-                        }
-
-                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                            if (settingsFocused) openSettings() else launchFocused()
-                            true
-                        }
-
-                        Key.Menu -> {
-                            val entry = ordered.getOrNull(focusIndex)
-                            if (entry == null) showHint("没有可操作的应用") else openMenu(entry)
-                            true
+                        KeyEventType.KeyUp -> {
+                            okPress.timer?.cancel()
+                            okPress.timer = null
+                            if (!okPress.pressed) return@onKeyEvent false
+                            okPress.pressed = false
+                            if (okPress.longFired) {
+                                // 长按已经弹了菜单，抬键不能再把应用打开
+                                okPress.longFired = false
+                                true
+                            } else {
+                                if (menuApp != null) {
+                                    menuItems.getOrNull(menuFocus)?.onClick?.invoke()
+                                } else if (settingsFocused) {
+                                    openSettings()
+                                } else {
+                                    launchFocused()
+                                }
+                                true
+                            }
                         }
 
                         else -> false
                     }
+                } else if (event.type == KeyEventType.KeyDown) {
+                    if (menuApp != null) {
+                        // 菜单横排在顶部：左右选，上下/MENU/BACK 都退出（回到应用行）。
+                        // 其余键一律吞掉，避免在浮层上误触发底下的桌面
+                        when (event.key) {
+                            Key.DirectionLeft -> {
+                                menuIndex = (menuFocus - 1).coerceAtLeast(0)
+                                true
+                            }
+
+                            Key.DirectionRight -> {
+                                menuIndex = (menuFocus + 1).coerceAtMost(menuItems.lastIndex.coerceAtLeast(0))
+                                true
+                            }
+
+                            Key.Menu, Key.Back, Key.DirectionUp, Key.DirectionDown -> {
+                                closeMenu()
+                                true
+                            }
+
+                            else -> true
+                        }
+                    } else {
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                settingsFocused = true
+                                true
+                            }
+
+                            Key.DirectionDown -> {
+                                settingsFocused = false
+                                true
+                            }
+
+                            Key.DirectionLeft -> {
+                                // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
+                                settingsFocused = false
+                                move(-1)
+                                true
+                            }
+
+                            Key.DirectionRight -> {
+                                settingsFocused = false
+                                move(1)
+                                true
+                            }
+
+                            Key.Menu -> {
+                                val entry = ordered.getOrNull(focusIndex)
+                                if (entry == null) showHint("没有可操作的应用") else openMenu(entry)
+                                true
+                            }
+
+                            else -> false
+                        }
+                    }
+                } else {
+                    false
                 }
             }
             .focusable(),
