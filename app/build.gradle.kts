@@ -32,8 +32,8 @@ android {
         applicationId = "com.tiantian.zero2"
         minSdk = 23
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 9
+        versionName = "0.1.8"
     }
 
     signingConfigs {
