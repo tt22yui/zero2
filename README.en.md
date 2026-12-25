@@ -126,7 +126,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 34 padding each side, 20 between, glass-blue `rgba(14,22,34,.62)` at rest with a 42% white outline, `rgba(18,36,58,.86)` with a cyan outline and glow when focused; title 27 in 72% white with a 70% black text shadow |
 | Brand | Top-left "零桌面 · ZERO2": 21 bold, letter-spacing 5, 70% white, 120 from left, 44 from top; the middle dot is 85% cyan |
 | Settings button | Gear 40 inside a 76 box at top right; when focused a 3px cyan ring + glow + 10% cyan disc appear and the gear turns 38° and turns cyan; 74% white when unfocused |
-| Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
+| Clock / version line | Clock 92 light at bottom left (date below); bottom-right version line 20 at 40% white reading `by tiantian vX.Y.Z` (versionName read at runtime); both share one bottom edge, bottom-aligned |
 | Battery | Left of the top-right gear: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery |
 | Empty state | Seed box 176, radius 34 (17% white dashed outline, radial fill 5%→1.5% white); four 30×30 white blocks, radius 8, gap 11 (28% white at rest); name bar 140×16, 24 below the box; copy main 40/500 (90% white), sub 26 (46% white), keycap 38×34 + "Open settings" 22 (34% white) |
 | Canvas | `#0D1016` |

@@ -923,7 +923,7 @@ private fun ClockOverlay(modifier: Modifier = Modifier) {
             )
         }
         Text(
-            text = "零桌面·zero2 by tiantian v$versionName",
+            text = "by tiantian v$versionName",
             color = Color.White.copy(alpha = Tokens.WATERMARK_ALPHA),
             fontSize = tokens.watermarkFontSize,
         )
