@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.core.content.ContextCompat
 import com.tiantian.zero2.data.BatteryStatus
+import com.tiantian.zero2.data.hasBatterySupply
 import com.tiantian.zero2.data.parseBattery
 
 /**
@@ -43,7 +44,7 @@ fun BatteryIndicator(modifier: Modifier = Modifier) {
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                status = parseBattery(intent)
+                status = parseBattery(intent, hasBatterySupply())
             }
         }
         // 粘性广播：注册时直接返回当前电量，不用等下一次变化
@@ -53,7 +54,7 @@ fun BatteryIndicator(modifier: Modifier = Modifier) {
             IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        status = parseBattery(sticky)
+        status = parseBattery(sticky, hasBatterySupply())
         onDispose { context.unregisterReceiver(receiver) }
     }
 
