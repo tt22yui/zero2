@@ -1,14 +1,14 @@
 ---
 name: release
-description: "zero2 的发布流程（定版）：versionCode / versionName 默认 patch +1、只提交 app/build.gradle.kts、打 annotated tag vX.Y.Z，默认不推送。触发场景：发布 / 发版 / 出个版本 / release / 升版本号 / 定版 / 打个版本 tag。"
+description: "zero2 的发布流程（定版 + 本地正式版 APK）：versionCode / versionName 默认 patch +1、只提交 app/build.gradle.kts、打 annotated tag vX.Y.Z、本机 assembleRelease 出正式包，默认不推送不上传。触发场景：发布 / 发版 / 出个版本 / release / 升版本号 / 定版 / 打个版本 tag。"
 ---
 
-# zero2 · 发布（定版）
+# zero2 · 发布（定版 + 本地正式包）
 
 > **这是 AI 技能，不是用户文档。** 它回答「发版时敲什么、按什么顺序」。
 > 用户要看的是构建、安装、上真机，那些在 `README.md`「构建」一节。
 
-发布 = 定版（版本号 + 提交 + tag），**不是**打包、不是上传、默认也不是推送。
+发布 = 定版（版本号 + 提交 + tag）+ 在本机打正式版 APK，**不是**上传、默认也不是推送。
 
 ## 四条硬规则（不得自行放宽）
 
@@ -16,7 +16,7 @@ description: "zero2 的发布流程（定版）：versionCode / versionName 默�
    只说「发布」「打 tag」就是 patch。
 2. **一定打 tag**：annotated，名字 `vX.Y.Z`，message 用「`vX.Y.Z` · 一句话标题」，
    且必须指向本次版本提交。
-3. **默认只提交，不推送**。用户没说「推送 / push / 推到远端 / 发到 GitHub」就到此为止，
+3. **默认只提交，不推送**。用户没说「推送 / push / 推到远端 / 发到 GitHub」就不推，
    把推送命令写进报告让用户自己按。说了才推，且**分支和 tag 都要推**。
 4. **暂存区有未提交的东西就停下来提醒**，列明细让用户选（一起发 / 先单独提交 / 先撤掉 / 取消发布）。
    绝不因为「反正要发版」就把工作区其它改动扫进版本提交。
@@ -78,19 +78,43 @@ git tag -a vX.Y.Z -m "vX.Y.Z · 一句话标题"
 一句话标题写**用户能看懂的那件事**，不是文件清单。例：
 `v0.1.2 · 图标换成「桌面快照」方案 D，设计稿目录不入库`
 
-**4 · 自查**
+**4 · 打正式版本地 APK**
+
+定版之后才构建，顺序不能反：tag 打的是源码状态，不是产物。
+
+```bash
+./gradlew :app:assembleRelease --console=plain
+# 签名靠 keystore.properties；缺失时 AGP 出 app-release-unsigned.apk
+src=app/build/outputs/apk/release/app-release.apk
+test -f "$src" || { echo "缺少 keystore.properties，产出的是未签名包，先补签名材料"; exit 1; }
+ver=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+mv "$src" "app/build/outputs/apk/release/zero2-$ver.apk"
+# 产物：app/build/outputs/apk/release/zero2-$ver.apk（与 CI 同名）
+```
+
+- 命名与 CI（`.github/workflows/release.yml`）一致：`zero2-$ver.apk`，例如 `zero2-0.1.7.apk`。
+  Gradle 侧改不了名（AGP 的 VariantOutput 没有 `outputFileName`），所以和 CI 一样出包后改名；
+  这里用 `sed` 而非 `grep -oP`，因为 macOS 自带的 BSD grep 不支持 `-P`。
+- 正式包必须是签名包：仓库根的 `keystore.properties`（gitignored）存在且 `storeFile` 非空时
+  AGP 才出 `app-release.apk`；缺失时回落 `app-release-unsigned.apk`、不报错，上面的检查会拦下来。
+  `*.jks` 与 `keystore.properties` 绝不提交。
+- 需要 JDK 17 + Android SDK，环境变量按 `README.md`「环境要求」配；`local.properties` 不入库。
+- 只在本机出包，不上传、不投递；`build/` 已 gitignored，打包不会弄脏工作区。
+
+**5 · 自查**
 
 ```bash
 git cat-file -t vX.Y.Z          # 必须是 tag，不能是 commit（轻量 tag）
 git rev-list -n1 vX.Y.Z         # 必须等于 HEAD
 grep -n "versionName" app/build.gradle.kts
+ls -lh app/build/outputs/apk/release/zero2-*.apk
 git status --short              # 工作区应当干净
 ```
 
-**5 · 报告**
+**6 · 报告**
 
-汇报里必须包含：新版本号与 `versionCode`、tag 名与指向的 commit、**未推送**这个事实，
-以及要推送时的命令（分支 + tag 两条）：
+汇报里必须包含：新版本号与 `versionCode`、tag 名与指向的 commit、本地 APK 路径与签名状态、
+**未推送未上传**这个事实，以及要推送时的命令（分支 + tag 两条）：
 
 ```bash
 git push -u origin main
@@ -99,9 +123,10 @@ git push origin vX.Y.Z
 
 ## 发布不做什么
 
-- **不构建、不打包、不上传**。`./gradlew :app:assembleDebug` / `assembleRelease`、签名、
-  投递都是流水线下一段，跟定版分开做。**特别地：不要为了让 APK 里的版本号对上而顺手 build**，
-  tag 打的是源码状态，不是产物。
+- **定版前不构建**。别为了让 APK 里的版本号对上而先 build：tag 打的是源码状态，不是产物。
+  定版完成后按步骤 4 只打正式版本地 APK，不打 debug 包。
+- **不上传、不投递**。APK 只留在 `app/build/outputs/apk/release/`，GitHub Release / 盒子安装
+  都是下一步的事。
 - **不推送**（硬规则 3）。
 - **不批量 add**。
 - **不重写已推送的 tag**。要改就发下一个 patch，别 `push --force` 一个 tag。
