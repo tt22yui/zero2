@@ -29,17 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -47,7 +42,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -60,12 +54,12 @@ import kotlin.math.roundToInt
  * V1「带」：横向单排。
  *
  * 三件与原型一一对应的事：
- * 1. 焦点项放大 1.14，图标外一圈白环 + 青环 + 青色光晕（6% 白底），非焦点压暗 0.74（压暗代替缩小）；
+ * 1. 焦点项放大 1.14 + 单元格 8% 透明白底选框，非焦点压暗 0.74（压暗代替缩小）；
  * 2. 轨道横向滚动，让焦点项始终居中；两端按 `scroll / maxScroll` 决定渐隐要不要出现；
  * 3. 图块宽度、留白、行高等尺寸全部来自 [LocalTokens]（按屏宽换算，见 [Tokens]）。
  *
  * 焦点状态由外部持有（[focusIndex]），这样重排之后焦点还能跟着同一个应用走。
- * [focusVisible] 为 false 时（焦点在操作栏或右上角设置上）只收起高亮，滚动位置保持不动，
+ * [focusVisible] 为 false 时（焦点在操作栏或右上角设置上）只收起焦点选框，滚动位置保持不动，
  * 让屏幕上同一时刻只有一个控件显示焦点。
  *
  * [onContextMenu] 是操作栏的入口：遥控器 MENU 键与长按 OK、鼠标右键、鼠标长按四条路
@@ -218,11 +212,6 @@ private fun AppCell(
         animationSpec = tween(durationMillis = 160),
         label = "cellPlate",
     )
-    val ringAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = 160),
-        label = "cellRing",
-    )
 
     val iconImage = remember(app.icon) { app.icon?.asImageBitmap() }
     val plate = remember(app.accent) { BackdropArt.plateOf(app.accent) }
@@ -268,7 +257,7 @@ private fun AppCell(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 焦点底（在内容之下）
+        // 焦点底：单元格大小的 8% 透明白底圆角选框，在内容之下
         Box(
             Modifier
                 .matchParentSize()
@@ -279,9 +268,6 @@ private fun AppCell(
             modifier = Modifier.alpha(contentAlpha),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 焦点环画在图标外一圈（不占布局尺寸）：白环紧贴图标、青环再包一层、
-            // 外面几圈淡青描边叠成光晕。叠在图标之上画，避免被图标自身的投影压暗；
-            // 环全在图标边界之外，不会盖到图标本身
             Box(Modifier.size(tokens.iconSize)) {
                 Box(
                     Modifier
@@ -299,70 +285,25 @@ private fun AppCell(
                         )
                     }
                 }
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .drawBehind { drawFocusRings(tokens, ringAlpha) },
-                )
             }
             Spacer(Modifier.height(tokens.nameMarginTop))
             Text(
                 text = app.label,
                 color = Color.White,
                 fontSize = tokens.nameFontSize,
-                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 style = TextStyle(
                     shadow = Shadow(
-                        color = Color.Black.copy(alpha = if (focused) 0.8f else 0.62f),
+                        color = Color.Black.copy(alpha = 0.62f),
                         offset = Offset(0f, 2f),
-                        blurRadius = if (focused) 10f else 8f,
+                        blurRadius = 8f,
                     ),
                 ),
                 modifier = Modifier.width(tokens.nameMaxWidth),
             )
         }
-    }
-}
-
-/**
- * 焦点环（方案 C）：白环 3 + 青环 3 + 光晕，全部画在图标边界之外。
- *
- * 坐标以图标自身左上角为原点：描边是沿「中心线」向两侧扩的，所以第 i 圈的中心线
- * 放在它该占的区间的中点上 —— 白环占 [0, w]、青环占 [w, w+c]、光晕各圈依次向外。
- * 颜色透明度都乘 [alpha]（0..1 淡入淡出），焦点切换时不闪。
- */
-private fun DrawScope.drawFocusRings(tokens: Tokens, alpha: Float) {
-    if (alpha <= 0f) return
-    val unit = tokens.dpPerDesignPx
-    fun dv(designPx: Float): Float = (designPx * unit).dp.toPx()
-    val w = tokens.focusBorder.toPx()
-    val c = tokens.focusCyanRing.toPx()
-    val baseCorner = tokens.iconCorner.toPx()
-    val wPx = size.width
-    val hPx = size.height
-
-    fun ring(expansion: Float, strokeWidth: Float, color: Color) {
-        val e = expansion - strokeWidth / 2f
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(-e, -e),
-            size = Size(wPx + e * 2f, hPx + e * 2f),
-            cornerRadius = CornerRadius(baseCorner + e),
-            style = Stroke(strokeWidth),
-        )
-    }
-
-    // 白环：紧贴图标边缘
-    ring(w, w, Color.White.copy(alpha = alpha))
-    // 青环：紧贴白环外侧
-    ring(w + c, c, Tokens.FOCUS_CYAN.copy(alpha = Tokens.FOCUS_CYAN_RING_ALPHA * alpha))
-    // 光晕：青环外逐圈变宽变淡
-    for ((widthDesign, layerAlpha) in Tokens.FOCUS_GLOW_LAYERS) {
-        val gw = dv(widthDesign)
-        ring(w + c + gw, gw, Tokens.FOCUS_CYAN.copy(alpha = layerAlpha * alpha))
     }
 }
 

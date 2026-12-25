@@ -247,9 +247,9 @@ data class Tokens(val dpPerDesignPx: Float) {
         /** 拿不到窗口宽度时按 1080p @ 240dpi 兜底（screenWidthDp = 1280） */
         const val FALLBACK_SCREEN_WIDTH_DP = 1280
 
-        /** 焦点放大 1.14、6% 白底；白环 + 青环 + 光晕画在图标外（见 [HomeRow]） */
+        /** 焦点放大 1.14、8% 透明白底单元格选框（见 [HomeRow]） */
         const val FOCUS_SCALE = 1.14f
-        const val FOCUS_PLATE_ALPHA = 0.06f
+        const val FOCUS_PLATE_ALPHA = 0.08f
 
         /** 焦点青：#7FEAFF —— 青环、光晕、聚焦的齿轮与操作栏胶囊共用 */
         val FOCUS_CYAN = Color(0xFF7FEAFF)

@@ -15,7 +15,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 
 ## Features
 
-- **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14×, with a 3px white ring, a 3px cyan ring (`#7FEAFF`) and a soft cyan glow wrapped around the icon, plus a 6% white fill; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath; when the apps do not fill the screen, the whole row is centred and does not scroll.
+- **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14× over an 8% white rounded plate; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath; when the apps do not fill the screen, the whole row is centred and does not scroll.
 - **Background as a pure function**: the colour band depends only on the *set* of icon accent colours of installed apps. Usage, ordering and focus never affect it — reorder the list and the background stays pixel-identical.
 - **Real app list**: resolved through `PackageManager`, icons decoded to bitmaps, accent colours sampled on an IO thread. Nothing is hardcoded.
 - **Frecency ordering**: frequently used apps move forward, 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app.
@@ -64,7 +64,7 @@ Five unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
-- `BatteryTest` — the "device really has a battery" check: a real phone (with voltage or temperature) passes, a box faking `present=true` with zero voltage and temperature is rejected.
+- `BatteryTest` — the "device really has a battery" check: a real phone (reporting a plausible battery voltage) passes, a plugged-in box faking `present=true` with a non-zero board temperature is rejected, and a kernel `/sys/class/power_supply` with no battery type hides the indicator.
 - `EmptyStateTest` — the loading wave and ellipsis phases: peak / fall keyframes land where they should and every phase stays inside its range.
 - `AppCacheCodecTest` — the app-cache index codec: field-for-field round trips (including escaped characters), with bad lines and wrong headers skipped.
 
@@ -100,7 +100,7 @@ The action menu is a per-app context menu reachable from four places: the `MENU`
 
 The gear button in the top-right corner takes focus with `↑` — a cyan ring and glow appear around it, the gear turns 38° and turns cyan — and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
-Left of the gear, a battery icon and percentage appear when the device really has a battery (red at ≤15%); a box without one shows nothing and leaves the gear exactly where it was. The check does not trust `present` alone: voltage or temperature must also be non-zero, which rejects boxes that report `present=true` with zeros for both. It is read-only, never takes focus, and hides with the gear while the action bar is open.
+Left of the gear, a battery icon and percentage appear when the device really has a battery (red at ≤15%); a box without one shows nothing and leaves the gear exactly where it was. The check does not trust `present` alone: it requires a plausible battery voltage and checks the kernel `/sys/class/power_supply` for a battery type (falling back to the broadcast when the directory is unreadable). Temperature is not evidence — a plugged-in box also reports a non-zero board temperature, so `present=true` with zero voltage is rejected. It is read-only, never takes focus, and hides with the gear while the action bar is open.
 
 The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
 
@@ -119,7 +119,7 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Cell | 272 × 300 (176 icon centered, name in two lines below) |
 | Icon | 176, corner radius 34 |
 | Track padding | 120 on each side |
-| Focus | scale 1.14 + 3px white ring and 3px cyan ring (`#7FEAFF`) outside the icon + soft cyan glow (four concentric strokes) + 6% white fill; label bolded with a deeper shadow |
+| Focus | scale 1.14 + 8% white rounded plate behind the cell; no rings or glow, label stays regular with the same shadow |
 | Unfocused | dimmed to 0.74 |
 | Label | 32, max two lines, width 236, ellipsized |
 | Edge fade | width 150, `#080A0E` 85% → transparent |
