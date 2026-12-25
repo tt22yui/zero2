@@ -26,6 +26,9 @@ Thumbs.db
 # AI 工作目录：笔记、会话记录，不属于产品
 .workbuddy/
 
+# AI 会话/笔记文件（如 阅读项目代码.miora），不属于产品
+*.miora
+
 # 配色实验脚本与产物：只用来算过参数，App 不依赖（README 末尾有说明）
 _band.mjs
 _band.svg
