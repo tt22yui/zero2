@@ -15,7 +15,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 
 ## Features
 
-- **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14× with a white ring and a 10% white fill; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath.
+- **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14×, with a 3px white ring, a 3px cyan ring (`#7FEAFF`) and a soft cyan glow wrapped around the icon, plus a 6% white fill; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath; when the apps do not fill the screen, the whole row is centred and does not scroll.
 - **Background as a pure function**: the colour band depends only on the *set* of icon accent colours of installed apps. Usage, ordering and focus never affect it — reorder the list and the background stays pixel-identical.
 - **Real app list**: resolved through `PackageManager`, icons decoded to bitmaps, accent colours sampled on an IO thread. Nothing is hardcoded.
 - **Frecency ordering**: frequently used apps move forward, 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app.
@@ -88,7 +88,7 @@ You can also open the app on the TV and choose "Always" when prompted.
 
 | Key | Action |
 | --- | --- |
-| `←` / `→` | Move focus; the row scrolls so the focused tile stays centered |
+| `←` / `→` | Move focus; the row scrolls so the focused tile stays centered; when the apps do not fill the screen the row stays centred and does not scroll |
 | `↑` | Move focus to the settings button in the top-right corner |
 | `↓` | Move focus from the settings button back to the app row |
 | `Enter` / `OK` / `DPAD_CENTER` | Short-press to launch the focused app (open system settings when the settings button has focus); long-press to open the action menu |
@@ -98,7 +98,7 @@ You can also open the app on the TV and choose "Always" when prompted.
 
 The action menu is a per-app context menu reachable from four places: the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
-The gear button in the top-right corner takes focus with `↑` and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
+The gear button in the top-right corner takes focus with `↑` — a cyan ring and glow appear around it, the gear turns 38° and turns cyan — and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
 
 Left of the gear, a battery icon and percentage appear when the device really has a battery (red at ≤15%); a box without one shows nothing and leaves the gear exactly where it was. The check does not trust `present` alone: voltage or temperature must also be non-zero, which rejects boxes that report `present=true` with zeros for both. It is read-only, never takes focus, and hides with the gear while the action bar is open.
 
@@ -119,11 +119,13 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 | Cell | 272 × 300 (176 icon centered, name in two lines below) |
 | Icon | 176, corner radius 34 |
 | Track padding | 120 on each side |
-| Focus | scale 1.14 + 2px white ring + 10% white fill |
+| Focus | scale 1.14 + 3px white ring and 3px cyan ring (`#7FEAFF`) outside the icon + soft cyan glow (four concentric strokes) + 6% white fill; label bolded with a deeper shadow |
 | Unfocused | dimmed to 0.74 |
 | Label | 32, max two lines, width 236, ellipsized |
 | Edge fade | width 150, `#080A0E` 85% → transparent |
-| Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 40 padding each side, 20 between, each carrying an 18% black rest fill; title at the same size in 68% white with a text shadow |
+| Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 34 padding each side, 20 between, glass-blue `rgba(14,22,34,.62)` at rest with a 42% white outline, `rgba(18,36,58,.86)` with a cyan outline and glow when focused; title 27 in 72% white with a 70% black text shadow |
+| Brand | Top-left "零桌面 · ZERO2": 21 bold, letter-spacing 5, 70% white, 120 from left, 44 from top; the middle dot is 85% cyan |
+| Settings button | Gear 40 inside a 76 box at top right; when focused a 3px cyan ring + glow + 10% cyan disc appear and the gear turns 38° and turns cyan; 74% white when unfocused |
 | Clock / version line | Clock 92 light at bottom left (date below); version line 20 at 40% white at bottom right; both share one bottom edge, bottom-aligned |
 | Battery | Left of the top-right gear: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery |
 | Empty state | Seed box 176, radius 34 (17% white dashed outline, radial fill 5%→1.5% white); four 30×30 white blocks, radius 8, gap 11 (28% white at rest); name bar 140×16, 24 below the box; copy main 40/500 (90% white), sub 26 (46% white), keycap 38×34 + "Open settings" 22 (34% white) |

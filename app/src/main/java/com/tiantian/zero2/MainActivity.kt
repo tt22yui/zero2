@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -46,12 +45,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -67,6 +71,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppCache
 import com.tiantian.zero2.data.AppEntry
@@ -522,6 +527,36 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
         // 背景 = 你装了什么
         Backdrop(accents = accents, modifier = Modifier.fillMaxSize())
 
+        // 左上角品牌字「零桌面 · ZERO2」：与右下角版本行一上一下，像封面的落款
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = tokens.brandStart, top = tokens.brandTop),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "零桌面",
+                color = Color.White.copy(alpha = Tokens.BRAND_ALPHA),
+                fontSize = tokens.brandFontSize,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = tokens.brandLetterSpacing,
+            )
+            Text(
+                text = "·",
+                color = Tokens.FOCUS_CYAN.copy(alpha = Tokens.BRAND_DOT_ALPHA),
+                fontSize = tokens.brandFontSize,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = tokens.brandDotGap),
+            )
+            Text(
+                text = "ZERO2",
+                color = Color.White.copy(alpha = Tokens.BRAND_ALPHA),
+                fontSize = tokens.brandFontSize,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = tokens.brandLetterSpacing,
+            )
+        }
+
         // 横向单排
         HomeRow(
             apps = ordered,
@@ -610,8 +645,9 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
  * 78% 白描边），只是套在胶囊上，不另造高亮样式。
  *
  * **这条带不铺底色**：早先是整条向下渐隐的近黑遮罩，90% 的不透明度等于把桌面顶部切掉
- * 一块，背景那条天色到这儿就断了。现在背景照原样透出来，可读性由胶囊自身那层淡黑
- * （[Tokens.MENU_CHIP_REST_ALPHA]）承担；标题不落在胶囊上，所以给它一层文字阴影。
+ * 一块，背景那条天色到这儿就断了。现在背景照原样透出来，可读性由胶囊自己的玻璃蓝底
+ * （[Tokens.MENU_CHIP_REST_BG] / [Tokens.MENU_CHIP_FOCUS_BG]）承担；标题不落在胶囊上，
+ * 所以给它一层黑色文字阴影。
  *
  * 动作多到放不下（「已隐藏」列表很长时）就横向滚动，焦点项靠 bringIntoView 自己滚进来。
  */
@@ -644,7 +680,7 @@ private fun AppActionMenu(
             if (title.isNotEmpty()) {
                 Text(
                     text = title,
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = Color.White.copy(alpha = Tokens.MENU_TITLE_ALPHA),
                     fontSize = tokens.menuTitleFontSize,
                     style = TextStyle(
                         shadow = Shadow(
@@ -681,20 +717,17 @@ private fun MenuChip(
     onHover: () -> Unit,
 ) {
     val tokens = LocalTokens.current
-    val plateAlpha by animateFloatAsState(
-        targetValue = if (focused) Tokens.FOCUS_PLATE_ALPHA else 0f,
-        animationSpec = tween(140),
-        label = "menuPlate",
-    )
-    val borderAlpha by animateFloatAsState(
-        targetValue = if (focused) Tokens.FOCUS_BORDER_ALPHA else 0f,
-        animationSpec = tween(140),
-        label = "menuBorder",
-    )
-    val textAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else 0.82f,
+    // 焦点过渡：底色、描边、光晕一起从「常态玻璃蓝」过渡到「聚焦态」
+    val focus by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
         animationSpec = tween(160),
-        label = "menuText",
+        label = "menuFocus",
+    )
+    val background = lerp(Tokens.MENU_CHIP_REST_BG, Tokens.MENU_CHIP_FOCUS_BG, focus)
+    val borderColor = lerp(
+        Color.White.copy(alpha = Tokens.MENU_CHIP_REST_BORDER_ALPHA),
+        Tokens.FOCUS_CYAN,
+        focus,
     )
 
     // 横向滚动时装得下的项有限，焦点移到看不见的项要把它滚进来
@@ -706,15 +739,23 @@ private fun MenuChip(
     Box(
         modifier = Modifier
             .height(tokens.menuItemHeight)
+            // 胶囊外的青色光晕（同心描边）：drawBehind 在 clip 之前，外扩部分不会被裁掉
+            .drawBehind {
+                if (focus <= 0f) return@drawBehind
+                for ((widthDesign, layerAlpha) in Tokens.FOCUS_GLOW_LAYERS) {
+                    val w = (widthDesign * tokens.dpPerDesignPx).dp.toPx()
+                    drawRoundRect(
+                        color = Tokens.FOCUS_CYAN.copy(alpha = layerAlpha * focus),
+                        topLeft = Offset(-w / 2f, -w / 2f),
+                        size = Size(size.width + w, size.height + w),
+                        cornerRadius = CornerRadius((size.height + w) / 2f),
+                        style = Stroke(w),
+                    )
+                }
+            }
             .clip(tokens.menuItemShape)
-            // 常驻的一层淡黑：顶部没有遮罩了，白字得自己带点底
-            .background(
-                Color.Black.copy(alpha = Tokens.MENU_CHIP_REST_ALPHA),
-                tokens.menuItemShape,
-            )
-            // 焦点项在这层之上再加白光底（应用格同款 10%）
-            .background(Color.White.copy(alpha = plateAlpha), tokens.menuItemShape)
-            .border(tokens.focusBorder, Color.White.copy(alpha = borderAlpha), tokens.menuItemShape)
+            .background(background, tokens.menuItemShape)
+            .border(tokens.menuChipBorder, borderColor, tokens.menuItemShape)
             .bringIntoViewRequester(bring)
             .pointerInput(label) {
                 detectTapGestures(onTap = { onClick() })
@@ -731,8 +772,9 @@ private fun MenuChip(
     ) {
         Text(
             text = label,
-            color = Color.White.copy(alpha = textAlpha),
+            color = Color.White,
             fontSize = tokens.menuFontSize,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = tokens.menuItemPaddingH),
@@ -748,8 +790,8 @@ private data class MenuAction(val label: String, val onClick: () -> Unit)
 /**
  * 右上角设置按钮。
  *
- * 视觉复用 [Tokens] 的焦点约定：拿到焦点放大 [Tokens.FOCUS_SCALE]、白描边、10% 白底，
- * 失焦压暗到 [Tokens.UNFOCUSED_ALPHA]——和应用格是同一套语言，不另造样式。
+ * 方案 C 的焦点语言：拿到焦点时外圈浮出青色圆环 + 光晕，齿轮转 38° 并转为青色；
+ * 失焦回到 74% 白。不再放大、不套方框，整个画面同一时刻只有图标一处青色光环。
  *
  * 鼠标悬停即聚焦、点击直达；遥控器走 [HomeScreen] 的上下键切换焦点区，这里只负责画和手势。
  */
@@ -761,31 +803,44 @@ private fun SettingsButton(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalTokens.current
-    val scale by animateFloatAsState(
-        targetValue = if (focused) Tokens.FOCUS_SCALE else 1f,
-        animationSpec = tween(200, easing = CubicBezierEasing(0.2f, 0.7f, 0.3f, 1f)),
-        label = "settingsScale",
+    val focus by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(200),
+        label = "settingsFocus",
     )
-    val plateAlpha by animateFloatAsState(
-        targetValue = if (focused) Tokens.FOCUS_PLATE_ALPHA else 0f,
-        animationSpec = tween(160),
-        label = "settingsPlate",
-    )
-    val borderAlpha by animateFloatAsState(
-        targetValue = if (focused) Tokens.FOCUS_BORDER_ALPHA else 0f,
-        animationSpec = tween(160),
-        label = "settingsBorder",
-    )
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else Tokens.UNFOCUSED_ALPHA,
-        animationSpec = tween(240),
-        label = "settingsAlpha",
-    )
+    val tint = lerp(Color.White.copy(alpha = Tokens.UNFOCUSED_ALPHA), Tokens.FOCUS_CYAN, focus)
 
     Box(
         modifier = modifier
             .size(tokens.settingsButtonSize)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .drawBehind {
+                if (focus <= 0f) return@drawBehind
+                val ring = tokens.focusCyanRing.toPx()
+                val center = Offset(size.width / 2f, size.height / 2f)
+                // 焦点底：圆内铺一层 10% 青
+                drawCircle(
+                    color = Tokens.FOCUS_CYAN.copy(alpha = 0.10f * focus),
+                    radius = size.minDimension / 2f - ring,
+                    center = center,
+                )
+                // 青色圆环：贴住按钮外沿
+                drawCircle(
+                    color = Tokens.FOCUS_CYAN.copy(alpha = Tokens.FOCUS_CYAN_RING_ALPHA * focus),
+                    radius = size.minDimension / 2f - ring / 2f,
+                    center = center,
+                    style = Stroke(ring),
+                )
+                // 光晕：圆环外逐圈变宽变淡
+                for ((widthDesign, layerAlpha) in Tokens.FOCUS_GLOW_LAYERS) {
+                    val w = (widthDesign * tokens.dpPerDesignPx).dp.toPx()
+                    drawCircle(
+                        color = Tokens.FOCUS_CYAN.copy(alpha = layerAlpha * focus),
+                        radius = size.minDimension / 2f + w / 2f,
+                        center = center,
+                        style = Stroke(w),
+                    )
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onClick() })
             }
@@ -798,27 +853,13 @@ private fun SettingsButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 焦点底（内容之下）
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(Color.White.copy(alpha = plateAlpha), tokens.settingsShape),
-        )
         Icon(
             painter = painterResource(R.drawable.ic_settings),
             contentDescription = "系统设置",
-            tint = Color.White.copy(alpha = contentAlpha),
-            modifier = Modifier.size(tokens.settingsIconSize),
-        )
-        // 焦点描边（内容之上）
-        Box(
-            Modifier
-                .matchParentSize()
-                .border(
-                    tokens.focusBorder,
-                    Color.White.copy(alpha = borderAlpha),
-                    tokens.settingsShape,
-                ),
+            tint = tint,
+            modifier = Modifier
+                .size(tokens.settingsIconSize)
+                .graphicsLayer { rotationZ = 38f * focus },
         )
     }
 }

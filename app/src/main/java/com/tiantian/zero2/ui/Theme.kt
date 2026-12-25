@@ -69,13 +69,32 @@ data class Tokens(val dpPerDesignPx: Float) {
 
     /* --------------------------------------------------------------- 焦点 */
 
-    /** 2px 白描边（倍数与透明度是 density 无关的纯数值，见 companion） */
-    val focusBorder = dp(2f)
+    /**
+     * 焦点环（方案 C）：
+     * 图标外先一圈 3px 白环、再一圈 3px 青环，青环外再叠几圈淡青描边当光晕。
+     * 白环与青环的宽度是设计 px，随屏宽换算。
+     */
+    val focusBorder = dp(3f)
+
+    /** 青环 3（#7FEAFF，不透明度见 [Tokens.FOCUS_CYAN_RING_ALPHA]） */
+    val focusCyanRing = dp(3f)
 
     /* --------------------------------------------------------------- 边缘 */
 
     /** 两端渐隐宽度 150 */
     val edgeWidth = dp(150f)
+
+    /* --------------------------------------------------------------- 品牌字 */
+
+    /**
+     * 左上角品牌字「零桌面 · ZERO2」：21 号加粗、字距 5、白 70%，距左 120、距顶 44。
+     * 与右下角版本行一上一下，像菜单封面的落款。
+     */
+    val brandFontSize = sp(21f)
+    val brandLetterSpacing = sp(5f)
+    val brandStart = dp(120f)
+    val brandTop = dp(44f)
+    val brandDotGap = dp(6f)
 
     /* --------------------------------------------------------------- 底部信息 */
 
@@ -101,11 +120,9 @@ data class Tokens(val dpPerDesignPx: Float) {
 
     /* --------------------------------------------------------------- 设置按钮 */
 
-    /** 右上角设置按钮：方框 76、齿轮 40、圆角 22 */
+    /** 右上角设置按钮：方框 76、齿轮 40。聚焦时外圈画青色圆环 + 光晕，齿轮转 38° 并变青 */
     val settingsButtonSize = dp(76f)
     val settingsIconSize = dp(40f)
-    val settingsCorner = dp(22f)
-    val settingsShape = RoundedCornerShape(settingsCorner)
 
     /** 距顶 56、距右 64：与右下角的时钟同侧但上下分离，互不遮挡 */
     val settingsTop = dp(56f)
@@ -202,24 +219,25 @@ data class Tokens(val dpPerDesignPx: Float) {
      * 左边一行灰字说明这是对谁的操作，右边是横向排开的动作胶囊。
      *
      * 这条带**没有底色遮罩**：背景照原样透出来，桌面的天色不被切掉一块。
-     * 白字的可读性由胶囊自身的淡黑承担（[MENU_CHIP_REST_ALPHA]），
-     * 标题不落在胶囊上，所以给它加一层文字阴影。
+     * 白字的可读性由胶囊自己的玻璃蓝底 + 描边承担（[MENU_CHIP_REST_BG] /
+     * [MENU_CHIP_FOCUS_BG]），标题不落在胶囊上，所以给它加一层黑色文字阴影。
      */
     val menuBandHeight = dp(152f)
 
-    /** 单个动作：胶囊 56 高，左右各留 40 */
+    /** 单个动作：玻璃蓝胶囊 56 高，左右各留 34；描边 1.5 */
     val menuItemHeight = dp(56f)
-    val menuItemPaddingH = dp(40f)
+    val menuItemPaddingH = dp(34f)
     val menuItemGap = dp(20f)
     val menuItemShape = RoundedCornerShape(percent = 50)
-    val menuFontSize = sp(28f)
+    val menuFontSize = sp(26f)
+    val menuChipBorder = dp(1.5f)
 
-    /** 标题（当前应用名 /「已隐藏」）：与动作同字号但压暗，宽度留到 380 就截断 */
-    val menuTitleFontSize = sp(28f)
+    /** 标题（当前应用名 /「已隐藏」）：27 号压暗到 72%，宽度留到 380 就截断 */
+    val menuTitleFontSize = sp(27f)
     val menuTitleMaxWidth = dp(380f)
 
-    /** 标题与第一个动作之间的**额外**留白（项间距之上再加），拉出两组的分界 */
-    val menuTitleGap = dp(24f)
+    /** 标题与第一个动作之间的**额外**留白（项间距之上再加一档），拉出两组的分界 */
+    val menuTitleGap = dp(8f)
 
     companion object {
 
@@ -229,10 +247,27 @@ data class Tokens(val dpPerDesignPx: Float) {
         /** 拿不到窗口宽度时按 1080p @ 240dpi 兜底（screenWidthDp = 1280） */
         const val FALLBACK_SCREEN_WIDTH_DP = 1280
 
-        /** 焦点放大 1.14、10% 白底、78% 白描边 */
+        /** 焦点放大 1.14、6% 白底；白环 + 青环 + 光晕画在图标外（见 [HomeRow]） */
         const val FOCUS_SCALE = 1.14f
-        const val FOCUS_PLATE_ALPHA = 0.10f
-        const val FOCUS_BORDER_ALPHA = 0.78f
+        const val FOCUS_PLATE_ALPHA = 0.06f
+
+        /** 焦点青：#7FEAFF —— 青环、光晕、聚焦的齿轮与操作栏胶囊共用 */
+        val FOCUS_CYAN = Color(0xFF7FEAFF)
+
+        /** 青环不透明度 95% */
+        const val FOCUS_CYAN_RING_ALPHA = 0.95f
+
+        /**
+         * 焦点光晕：在青环外再叠几圈越来越宽、越来越淡的描边。
+         * minSdk 23 没有模糊投影，用同心描边近似 `box-shadow 0 0 28px 4px` 的柔光效果。
+         * 每项是（该圈总宽，设计 px / 相对透明度）。
+         */
+        val FOCUS_GLOW_LAYERS: List<Pair<Float, Float>> = listOf(
+            8f to 0.22f,
+            16f to 0.12f,
+            26f to 0.07f,
+            38f to 0.04f,
+        )
 
         /** 非焦点压暗 0.74（用压暗代替缩小，避免整屏在动） */
         const val UNFOCUSED_ALPHA = 0.74f
@@ -292,16 +327,22 @@ data class Tokens(val dpPerDesignPx: Float) {
         const val EMPTY_DOT_STAGGER_MS = 180
 
         /**
-         * 操作栏胶囊的常驻底色：一层很淡的黑。
-         *
-         * 顶部没有整条遮罩了，白字直接压在彩色背景上会糊，所以让每颗胶囊自己带一点
-         * 压暗 —— 只在字底下，不是整条带，背景的颜色和形状仍然看得见。
-         * 0.18 是「看得出边界、又不显得是实心黑块」的位置。
+         * 操作栏胶囊的玻璃蓝底：常态 rgba(14,22,34,.62)，聚焦态 rgba(18,36,58,.86)。
+         * 顶部没有整条遮罩，可读性由胶囊自己的底色 + 描边承担，背景照原样透出来。
          */
-        const val MENU_CHIP_REST_ALPHA = 0.18f
+        val MENU_CHIP_REST_BG = Color(0x9E0E1622)
+        val MENU_CHIP_FOCUS_BG = Color(0xDB12243A)
 
-        /** 标题没有胶囊兜底，靠一层柔和的黑影把字从背景里拔出来 */
-        const val MENU_TITLE_SHADOW_ALPHA = 0.55f
+        /** 胶囊常态描边：白 42% */
+        const val MENU_CHIP_REST_BORDER_ALPHA = 0.42f
+
+        /** 标题没有胶囊兜底：72% 白 + 一层黑色文字阴影 */
+        const val MENU_TITLE_ALPHA = 0.72f
+        const val MENU_TITLE_SHADOW_ALPHA = 0.70f
+
+        /** 左上角品牌字：白 70%，中间「·」用青 85% */
+        const val BRAND_ALPHA = 0.70f
+        const val BRAND_DOT_ALPHA = 0.85f
 
         /** 窗口底色：色带画满之前的兜底，也是掺色标的基色 #11141C 的近邻 */
         val canvasBackground = Color(0xFF0D1016)
