@@ -32,40 +32,32 @@ class TokensTest {
     private data class Token(val name: String, val value: Float, val designPx: Float)
 
     private fun tokensOf(t: Tokens): List<Token> = listOf(
-        Token("cellWidth", t.cellWidth.value, 272f),
-        Token("cellHeight", t.cellHeight.value, 300f),
+        Token("cellWidth", t.cellWidth.value, 256f),
+        Token("cellHeight", t.cellHeight.value, 284f),
         Token("cellCorner", t.cellCorner.value, 24f),
-        Token("iconSize", t.iconSize.value, 176f),
-        Token("iconCorner", t.iconCorner.value, 34f),
+        Token("iconSize", t.iconSize.value, 160f),
+        Token("iconCorner", t.iconCorner.value, 31f),
         Token("iconShadow", t.iconShadow.value, 10f),
         Token("rowPadding", t.rowPadding.value, 120f),
         Token("rowOffsetY", t.rowOffsetY.value, 60f),
-        Token("nameMarginTop", t.nameMarginTop.value, 20f),
+        Token("nameMarginTop", t.nameMarginTop.value, 18f),
         Token("nameFontSize", t.nameFontSize.value, 32f),
-        Token("nameMaxWidth", t.nameMaxWidth.value, 236f),
+        Token("nameMaxWidth", t.nameMaxWidth.value, 224f),
         Token("focusBorder", t.focusBorder.value, 3f),
         Token("focusCyanRing", t.focusCyanRing.value, 3f),
         Token("edgeWidth", t.edgeWidth.value, 150f),
-        Token("clockFontSize", t.clockFontSize.value, 92f),
-        Token("clockDateFontSize", t.clockDateFontSize.value, 24f),
-        Token("clockStart", t.clockStart.value, 120f),
         Token("footerBottom", t.footerBottom.value, 62f),
-        Token("clockDateSpacing", t.clockDateSpacing.value, 12f),
-        Token("clockFontSpacing", t.clockFontSpacing.value, 2f),
         Token("watermarkFontSize", t.watermarkFontSize.value, 20f),
         Token("watermarkRight", t.watermarkRight.value, 112f),
+        Token("watermarkStart", t.watermarkStart.value, 112f),
         Token("batteryIconWidth", t.batteryIconWidth.value, 58f),
         Token("batteryIconHeight", t.batteryIconHeight.value, 30f),
         Token("batteryStroke", t.batteryStroke.value, 3f),
         Token("batteryFontSize", t.batteryFontSize.value, 30f),
         Token("batteryFontSpacing", t.batteryFontSpacing.value, 1f),
         Token("batteryTextGap", t.batteryTextGap.value, 12f),
-        Token("batteryGap", t.batteryGap.value, 28f),
-        Token("brandFontSize", t.brandFontSize.value, 21f),
-        Token("brandLetterSpacing", t.brandLetterSpacing.value, 5f),
-        Token("brandStart", t.brandStart.value, 120f),
-        Token("brandTop", t.brandTop.value, 44f),
-        Token("brandDotGap", t.brandDotGap.value, 6f),
+        Token("batteryTop", t.batteryTop.value, 56f),
+        Token("batteryEnd", t.batteryEnd.value, 64f),
         Token("menuChipBorder", t.menuChipBorder.value, 1.5f),
         Token("hintFontSize", t.hintFontSize.value, 26f),
         Token("hintPaddingH", t.hintPaddingH.value, 34f),
@@ -126,7 +118,7 @@ class TokensTest {
         val share240 = at240.cellWidth.value / 1280f
         val share320 = at320.cellWidth.value / 960f
         assertEquals(share240, share320, 1e-6f)
-        assertEquals(272f / 1920f, share240, 1e-6f)
+        assertEquals(256f / 1920f, share240, 1e-6f)
 
         // 系数小的那份尺寸也小（单调），不是被谁夹住
         assertTrue(at320.cellWidth.value < at240.cellWidth.value)
@@ -183,8 +175,8 @@ class TokensTest {
         val fromDefault = Tokens.forScreenWidthDp(Tokens.FALLBACK_SCREEN_WIDTH_DP)
         val fromExplicit = Tokens.forScreenWidthDp(1280)
         assertEquals(fromExplicit.dpPerDesignPx, fromDefault.dpPerDesignPx, 0f)
-        assertEquals(176f / oldPxPerDp, fromDefault.iconSize.value, 0.5f)
-        assertEquals(272f / oldPxPerDp, fromDefault.cellWidth.value, 0.5f)
+        assertEquals(160f / oldPxPerDp, fromDefault.iconSize.value, 0.5f)
+        assertEquals(256f / oldPxPerDp, fromDefault.cellWidth.value, 0.5f)
     }
 
     @Test
@@ -206,11 +198,13 @@ class TokensTest {
         val tokens = Tokens.forScreenWidthDp(1280)
         val dps: List<Dp> = listOf(
             tokens.cellWidth, tokens.cellHeight, tokens.iconSize, tokens.rowPadding,
-            tokens.nameMaxWidth, tokens.clockStart, tokens.edgeWidth, tokens.hintBottom,
-            tokens.batteryIconWidth, tokens.batteryIconHeight, tokens.batteryGap,
+            tokens.nameMaxWidth, tokens.edgeWidth, tokens.hintBottom,
+            tokens.watermarkStart, tokens.watermarkRight,
+            tokens.batteryIconWidth, tokens.batteryIconHeight,
+            tokens.batteryTop, tokens.batteryEnd,
         )
         val sps: List<TextUnit> = listOf(
-            tokens.nameFontSize, tokens.clockFontSize, tokens.clockDateFontSize,
+            tokens.nameFontSize,
             tokens.watermarkFontSize, tokens.hintFontSize, tokens.batteryFontSize,
         )
         assertTrue(dps.all { it.value > 0f })

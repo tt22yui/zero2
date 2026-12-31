@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -271,7 +270,7 @@ private fun LoadingCopy(dotT: Float, mainStyle: TextStyle) {
     }
 }
 
-/** 空列表文案：主行 + 副行 + 「↑ 打开系统设置」—— 全部静态，没有任何动画 */
+/** 空列表文案：主行 + 副行 —— 全部静态，没有任何动画 */
 @Composable
 private fun IdleCopy(mainStyle: TextStyle) {
     val tokens = LocalTokens.current
@@ -294,36 +293,6 @@ private fun IdleCopy(mainStyle: TextStyle) {
         maxLines = 1,
         modifier = Modifier.padding(top = tokens.emptySubTop),
     )
-    Row(
-        modifier = Modifier.padding(top = tokens.emptyKeyHintTop),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(tokens.emptyKbdGap),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(tokens.emptyKbdWidth, tokens.emptyKbdHeight)
-                .border(
-                    tokens.emptyKbdBorder,
-                    Color.White.copy(alpha = Tokens.EMPTY_KBD_BORDER_ALPHA),
-                    tokens.emptyKbdShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "↑",
-                color = Color.White.copy(alpha = Tokens.EMPTY_KBD_TEXT_ALPHA),
-                fontSize = tokens.emptyKbdFontSize,
-                maxLines = 1,
-            )
-        }
-        Text(
-            text = "打开系统设置",
-            color = Color.White.copy(alpha = Tokens.EMPTY_HINT_ALPHA),
-            fontSize = tokens.emptyKeyFontSize,
-            letterSpacing = tokens.emptyLetterSpacing,
-            maxLines = 1,
-        )
-    }
 }
 
 /** 白块底色自身的不透明度（白 .92 × 相位透明度） */

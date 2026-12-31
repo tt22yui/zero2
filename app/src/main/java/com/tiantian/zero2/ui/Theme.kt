@@ -31,17 +31,17 @@ data class Tokens(val dpPerDesignPx: Float) {
 
     /* --------------------------------------------------------------- 图块 */
 
-    /** 单元格 272×300（原型 .item） */
-    val cellWidth = dp(272f)
-    val cellHeight = dp(300f)
+    /** 单元格 256×284（原型 .item） */
+    val cellWidth = dp(256f)
+    val cellHeight = dp(284f)
 
     /** 单元格圆角 24 */
     val cellCorner = dp(24f)
     val cellShape = RoundedCornerShape(cellCorner)
 
-    /** 图标 176、圆角 34 */
-    val iconSize = dp(176f)
-    val iconCorner = dp(34f)
+    /** 图标 160、圆角 31 */
+    val iconSize = dp(160f)
+    val iconCorner = dp(31f)
     val iconShape = RoundedCornerShape(iconCorner)
 
     /** 图标投影：原型 `box-shadow: 0 10px 26px rgba(0,0,0,.36)` 的近似 */
@@ -53,19 +53,18 @@ data class Tokens(val dpPerDesignPx: Float) {
     /**
      * 应用行相对屏幕几何中心上移 60。
      *
-     * 纯几何居中时整排会显得偏下：屏幕底下压着时钟和版本行的视觉重量，上边只有一个
-     * 小齿轮，几何中心与视觉中心差了半档。上移之后上下留白看着才接近。
-     * 操作栏的起算位置也跟着这个值走，不然菜单和应用行之间会空出一截。
+     * 纯几何居中时整排会显得偏下：屏幕底下压着右下角的版本行，上边没有能平衡
+     * 视觉重量的东西，几何中心与视觉中心差了半档。上移之后上下留白看着才接近。
      */
     val rowOffsetY = dp(60f)
 
     /* --------------------------------------------------------------- 名称 */
 
-    val nameMarginTop = dp(20f)
+    val nameMarginTop = dp(18f)
     val nameFontSize = sp(32f)
 
-    /** 名字最多两行，每行 236 宽（原型 .item .nm 的 max-width） */
-    val nameMaxWidth = dp(236f)
+    /** 名字最多两行，每行 224 宽（比单元格窄一圈，留出呼吸） */
+    val nameMaxWidth = dp(224f)
 
     /* --------------------------------------------------------------- 焦点 */
 
@@ -84,57 +83,28 @@ data class Tokens(val dpPerDesignPx: Float) {
     /** 两端渐隐宽度 150 */
     val edgeWidth = dp(150f)
 
-    /* --------------------------------------------------------------- 品牌字 */
-
-    /**
-     * 左上角品牌字「零桌面 · ZERO2」：21 号加粗、字距 5、白 70%，距左 120、距顶 44。
-     * 与右下角版本行一上一下，像菜单封面的落款。
-     */
-    val brandFontSize = sp(21f)
-    val brandLetterSpacing = sp(5f)
-    val brandStart = dp(120f)
-    val brandTop = dp(44f)
-    val brandDotGap = dp(6f)
-
     /* --------------------------------------------------------------- 底部信息 */
 
     /**
-     * 时钟：92 号细体，**左下角**。左缘取 120，与应用行左缘（[rowPadding]）对齐 ——
-     * 底部的两块信息各自贴住屏幕的一条边，左边是时间，右边是版本。
-     */
-    val clockFontSize = sp(92f)
-    val clockDateFontSize = sp(24f)
-    val clockStart = dp(120f)
-    val clockDateSpacing = dp(12f)
-    val clockFontSpacing = sp(2f)
-
-    /**
-     * 时钟块与版本行共用的底边。两块的底边如果各用各的偏移，看上去就会一高一低；
-     * 只留这一个值，谁也别再单独加偏移。
+     * 底部落款左右镜像贴着两条边：右下版本行、debug 包左下 DEBUG 行。
+     * 底边只留这一个值，调用处别再叠自己的 bottom padding，否则调整时要改两处。
      */
     val footerBottom = dp(62f)
 
-    /** 版本行：20 号字，右下角 */
+    /** 版本行：20 号字，右下角，文字格式见 `versionLine` */
     val watermarkFontSize = sp(20f)
     val watermarkRight = dp(112f)
 
-    /* --------------------------------------------------------------- 设置按钮 */
-
-    /** 右上角设置按钮：方框 76、齿轮 40。聚焦时外圈画青色圆环 + 光晕，齿轮转 38° 并变青 */
-    val settingsButtonSize = dp(76f)
-    val settingsIconSize = dp(40f)
-
-    /** 距顶 56、距右 64：与右下角的时钟同侧但上下分离，互不遮挡 */
-    val settingsTop = dp(56f)
-    val settingsEnd = dp(64f)
+    /** debug 包左下 DEBUG 行的起点，与右下版本行镜像 */
+    val watermarkStart = dp(112f)
 
     /* --------------------------------------------------------------- 电池电量 */
 
     /**
-     * 右上角电量：放在设置按钮左边，与齿轮垂直居中。
-     * 只有确认设备带电池时才画（见 ui/BatteryIndicator.kt）。
+     * 右上角电量：贴屏幕右上角，只在确认设备带电池时才画（见 ui/BatteryIndicator.kt）,
+     * 没有电池的盒子不画也不占位。
      *
-     * 图标 58×30、描边 3、百分比文字 30 号，体积与 40 的齿轮图标同一档。
+     * 图标 58×30、描边 3、百分比文字 30 号。
      */
     val batteryIconWidth = dp(58f)
     val batteryIconHeight = dp(30f)
@@ -143,8 +113,9 @@ data class Tokens(val dpPerDesignPx: Float) {
     val batteryFontSpacing = sp(1f)
     val batteryTextGap = dp(12f)
 
-    /** 电量显示与设置按钮之间的间隔 */
-    val batteryGap = dp(28f)
+    /** 电量距顶 56、距右 64 */
+    val batteryTop = dp(56f)
+    val batteryEnd = dp(64f)
 
     /* --------------------------------------------------------------- 空状态 */
 
@@ -187,17 +158,6 @@ data class Tokens(val dpPerDesignPx: Float) {
     val emptySubFontSize = sp(26f)
     val emptyLetterSpacing = sp(1f)
     val emptySubTop = dp(16f)
-    val emptyKeyHintTop = dp(26f)
-    val emptyKeyFontSize = sp(22f)
-
-    /** 键帽「↑」：38×34、圆角 8、描边 1.5、字 20，与提示文字间隔 10 */
-    val emptyKbdWidth = dp(38f)
-    val emptyKbdHeight = dp(34f)
-    val emptyKbdCorner = dp(8f)
-    val emptyKbdShape = RoundedCornerShape(emptyKbdCorner)
-    val emptyKbdBorder = dp(1.5f)
-    val emptyKbdFontSize = sp(20f)
-    val emptyKbdGap = dp(10f)
 
     /** 加载文案里省略号三点：点与点间隔 4，主文案到第一个点 6（与原型一致） */
     val emptyDotGap = dp(4f)
@@ -251,7 +211,7 @@ data class Tokens(val dpPerDesignPx: Float) {
         const val FOCUS_SCALE = 1.14f
         const val FOCUS_PLATE_ALPHA = 0.08f
 
-        /** 焦点青：#7FEAFF —— 青环、光晕、聚焦的齿轮与操作栏胶囊共用 */
+        /** 焦点青：#7FEAFF —— 操作栏胶囊聚焦态与光晕共用 */
         val FOCUS_CYAN = Color(0xFF7FEAFF)
 
         /** 青环不透明度 95% */
@@ -274,7 +234,10 @@ data class Tokens(val dpPerDesignPx: Float) {
 
         const val WATERMARK_ALPHA = 0.40f
 
-        /** 电量显示与失焦时的设置按钮同一档透明度 */
+        /** debug 包左下 DEBUG 行的 IP 文字透明度；「DEBUG 模式」四字用 [FOCUS_CYAN] 原色 */
+        const val DEBUG_IP_ALPHA = 0.70f
+
+        /** 电量显示与失焦时的应用格同一档透明度 */
         const val BATTERY_ALPHA = 0.74f
 
         /** 低电量阈值（含）与告警色 */
@@ -300,12 +263,9 @@ data class Tokens(val dpPerDesignPx: Float) {
         const val EMPTY_NAME_ALPHA = 0.09f
         const val EMPTY_NAME_PULSE_MIN = 0.40f
 
-        /** 文案三档：主行 90%、副行 46%、键帽提示 34% */
+        /** 文案两档：主行 90%、副行 46% */
         const val EMPTY_MAIN_ALPHA = 0.90f
         const val EMPTY_SUB_ALPHA = 0.46f
-        const val EMPTY_HINT_ALPHA = 0.34f
-        const val EMPTY_KBD_BORDER_ALPHA = 0.22f
-        const val EMPTY_KBD_TEXT_ALPHA = 0.55f
 
         /** 主行文字阴影：黑 45%，blur 18、下偏 2（设计像素，按屏宽换算） */
         const val EMPTY_SHADOW_ALPHA = 0.45f
@@ -339,10 +299,6 @@ data class Tokens(val dpPerDesignPx: Float) {
         /** 标题没有胶囊兜底：72% 白 + 一层黑色文字阴影 */
         const val MENU_TITLE_ALPHA = 0.72f
         const val MENU_TITLE_SHADOW_ALPHA = 0.70f
-
-        /** 左上角品牌字：白 70%，中间「·」用青 85% */
-        const val BRAND_ALPHA = 0.70f
-        const val BRAND_DOT_ALPHA = 0.85f
 
         /** 窗口底色：色带画满之前的兜底，也是掺色标的基色 #11141C 的近邻 */
         val canvasBackground = Color(0xFF0D1016)

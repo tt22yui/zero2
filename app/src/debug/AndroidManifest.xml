@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- debug 包左下 DEBUG 行要枚举网卡拿本机局域网 IP：Android 7+ 没这个普通权限时
+         NetworkInterface 拿不到任何接口，IP 会一直显示「未连接」。正式包不需要网络能力，
+         所以只放在 debug 源集，不写进 main。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

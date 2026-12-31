@@ -2,13 +2,12 @@ package com.tiantian.zero2
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,18 +18,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,7 +51,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -67,16 +63,19 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.tiantian.zero2.R
 import com.tiantian.zero2.data.AppCache
 import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.AppPrefs
 import com.tiantian.zero2.data.InstalledApps
+import com.tiantian.zero2.data.currentLanIpv4
 import com.tiantian.zero2.ui.Backdrop
 import com.tiantian.zero2.ui.BatteryIndicator
 import com.tiantian.zero2.ui.EmptyState
@@ -90,7 +89,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 /**
  * 桌面本体。
@@ -168,7 +166,7 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
 
     // 操作栏。menuApp == null 表示关闭；menuMode 决定菜单装的是「当前应用的三个动作」
     // 还是「已隐藏列表」。菜单没有独立的焦点节点，仍是同一个 focusRequester 上的键处理，
-    // 只是把状态从「应用行 / 设置」暂时切成菜单内部。
+    // 只是把状态从「应用行」暂时切成菜单内部。
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var menuMode by remember { mutableStateOf(MenuMode.APP) }
     var menuIndex by remember { mutableIntStateOf(0) }
@@ -179,26 +177,9 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
         menuIndex = 0
     }
 
-    // 焦点只有一档：应用行 或 右上角设置。单一焦点节点不变，这里用布尔记当前在哪。
-    // 上键去设置、下键回应用行；在设置上左右横移也视为回到应用行浏览（焦点交还应用），
-    // 这样横移后按 OK 打开的就是移动到的那个应用，不会「移着应用、开着设置」。
-    var settingsFocused by remember { mutableStateOf(false) }
-    val openSettings: () -> Unit = {
-        try {
-            context.startActivity(Intent(Settings.ACTION_SETTINGS))
-        } catch (e: ActivityNotFoundException) {
-            showHint("这台设备没有系统设置页面")
-        } catch (e: SecurityException) {
-            showHint("没有权限打开系统设置")
-        } catch (e: Exception) {
-            showHint("打不开系统设置（${e.javaClass.simpleName}）")
-        }
-    }
-
     // 菜单是针对「某个应用」的，所以带的是 AppEntry 而不是包名：
     // 标题要用它的显示名，而且打开期间它一定还在可见集合里
     val openMenu: (AppEntry) -> Unit = { entry ->
-        settingsFocused = false
         menuApp = entry
         menuMode = MenuMode.APP
         menuIndex = 0
@@ -451,8 +432,6 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
                             } else {
                                 if (menuApp != null) {
                                     menuItems.getOrNull(menuFocus)?.onClick?.invoke()
-                                } else if (settingsFocused) {
-                                    openSettings()
                                 } else {
                                     launchFocused()
                                 }
@@ -486,25 +465,12 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
                         }
                     } else {
                         when (event.key) {
-                            Key.DirectionUp -> {
-                                settingsFocused = true
-                                true
-                            }
-
-                            Key.DirectionDown -> {
-                                settingsFocused = false
-                                true
-                            }
-
                             Key.DirectionLeft -> {
-                                // 横移 = 回到应用行浏览：焦点先交还应用，OK 才不会误开设置
-                                settingsFocused = false
                                 move(-1)
                                 true
                             }
 
                             Key.DirectionRight -> {
-                                settingsFocused = false
                                 move(1)
                                 true
                             }
@@ -527,48 +493,16 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
         // 背景 = 你装了什么
         Backdrop(accents = accents, modifier = Modifier.fillMaxSize())
 
-        // 左上角品牌字「零桌面 · ZERO2」：与右下角版本行一上一下，像封面的落款
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = tokens.brandStart, top = tokens.brandTop),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "零桌面",
-                color = Color.White.copy(alpha = Tokens.BRAND_ALPHA),
-                fontSize = tokens.brandFontSize,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = tokens.brandLetterSpacing,
-            )
-            Text(
-                text = "·",
-                color = Tokens.FOCUS_CYAN.copy(alpha = Tokens.BRAND_DOT_ALPHA),
-                fontSize = tokens.brandFontSize,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = tokens.brandDotGap),
-            )
-            Text(
-                text = "ZERO2",
-                color = Color.White.copy(alpha = Tokens.BRAND_ALPHA),
-                fontSize = tokens.brandFontSize,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = tokens.brandLetterSpacing,
-            )
-        }
-
         // 横向单排
         HomeRow(
             apps = ordered,
             focusIndex = focusIndex,
-            // 焦点在操作栏或设置上时收起应用行高亮，屏幕上同一时刻只留一个「有焦点」的控件
-            focusVisible = menuApp == null && !settingsFocused,
+            // 焦点在操作栏上时收起应用行高亮，屏幕上同一时刻只留一个「有焦点」的控件
+            focusVisible = menuApp == null,
             onFocusChange = { entry ->
                 // 菜单是浮层：打开期间鼠标划过底下的格子不改变焦点归属
                 if (menuApp == null) {
                     focusedPackage = entry.packageName
-                    // 鼠标移回应用格也意味着焦点离开设置，OK 应打开这个应用
-                    settingsFocused = false
                 }
             },
             onLaunch = { entry ->
@@ -585,30 +519,20 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
             EmptyState(loading = !loaded, modifier = Modifier.fillMaxSize())
         }
 
-        ClockOverlay(Modifier.fillMaxSize())
+        // 底部落款：右下版本行；debug 包左下再挂一行 DEBUG 模式 + 本机 IP
+        FooterWatermark(Modifier.fillMaxSize())
 
-        // 右上角设置按钮：焦点态与应用格同款（放大 + 白描边 + 10% 白底）。
-        // 操作栏占据顶部同一条带时把它收起来 —— 菜单是模态的，键都在菜单里走，
-        // 齿轮压在遮罩下只会显得脏
+        // 右上角电量：只有确认设备带电池才显示，没有电池的盒子这里不占位。
+        // 操作栏占据顶部同一条带时把它收起来 —— 菜单是模态的，压在遮罩下只会显得脏
         if (menuApp == null) {
-            Row(
+            BatteryIndicator(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(end = tokens.settingsEnd, top = tokens.settingsTop),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 只有确认设备带电池才显示电量；没有电池的盒子这里不占位，
-                // 设置按钮位置与之前完全一致
-                BatteryIndicator(modifier = Modifier.padding(end = tokens.batteryGap))
-                SettingsButton(
-                    focused = settingsFocused,
-                    onClick = { openSettings() },
-                    onFocus = { settingsFocused = true },
-                )
-            }
+                    .padding(end = tokens.batteryEnd, top = tokens.batteryTop),
+            )
         }
 
-        // 操作栏：顶部横条，盖在应用行与时钟之上，但提示条仍在它上面
+        // 操作栏：顶部横条，盖在应用行之上，但提示条仍在它上面
         if (menuApp != null) {
             AppActionMenu(
                 title = menuTitle,
@@ -760,7 +684,7 @@ private fun MenuChip(
             .pointerInput(label) {
                 detectTapGestures(onTap = { onClick() })
             }
-            // 鼠标悬停即选中，和应用格、齿轮同一套手感
+            // 鼠标悬停即选中，和应用格同一套手感
             .pointerInput(label) {
                 awaitPointerEventScope {
                     while (true) {
@@ -787,101 +711,20 @@ private enum class MenuMode { APP, HIDDEN }
 
 private data class MenuAction(val label: String, val onClick: () -> Unit)
 
-/**
- * 右上角设置按钮。
- *
- * 方案 C 的焦点语言：拿到焦点时外圈浮出青色圆环 + 光晕，齿轮转 38° 并转为青色；
- * 失焦回到 74% 白。不再放大、不套方框，整个画面同一时刻只有图标一处青色光环。
- *
- * 鼠标悬停即聚焦、点击直达；遥控器走 [HomeScreen] 的上下键切换焦点区，这里只负责画和手势。
- */
-@Composable
-private fun SettingsButton(
-    focused: Boolean,
-    onClick: () -> Unit,
-    onFocus: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalTokens.current
-    val focus by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(200),
-        label = "settingsFocus",
-    )
-    val tint = lerp(Color.White.copy(alpha = Tokens.UNFOCUSED_ALPHA), Tokens.FOCUS_CYAN, focus)
-
-    Box(
-        modifier = modifier
-            .size(tokens.settingsButtonSize)
-            .drawBehind {
-                if (focus <= 0f) return@drawBehind
-                val ring = tokens.focusCyanRing.toPx()
-                val center = Offset(size.width / 2f, size.height / 2f)
-                // 焦点底：圆内铺一层 10% 青
-                drawCircle(
-                    color = Tokens.FOCUS_CYAN.copy(alpha = 0.10f * focus),
-                    radius = size.minDimension / 2f - ring,
-                    center = center,
-                )
-                // 青色圆环：贴住按钮外沿
-                drawCircle(
-                    color = Tokens.FOCUS_CYAN.copy(alpha = Tokens.FOCUS_CYAN_RING_ALPHA * focus),
-                    radius = size.minDimension / 2f - ring / 2f,
-                    center = center,
-                    style = Stroke(ring),
-                )
-                // 光晕：圆环外逐圈变宽变淡
-                for ((widthDesign, layerAlpha) in Tokens.FOCUS_GLOW_LAYERS) {
-                    val w = (widthDesign * tokens.dpPerDesignPx).dp.toPx()
-                    drawCircle(
-                        color = Tokens.FOCUS_CYAN.copy(alpha = layerAlpha * focus),
-                        radius = size.minDimension / 2f + w / 2f,
-                        center = center,
-                        style = Stroke(w),
-                    )
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { onClick() })
-            }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        if (awaitPointerEvent().type == PointerEventType.Enter) onFocus()
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_settings),
-            contentDescription = "系统设置",
-            tint = tint,
-            modifier = Modifier
-                .size(tokens.settingsIconSize)
-                .graphicsLayer { rotationZ = 38f * focus },
-        )
-    }
-}
+/** DEBUG 行 IP 刷新间隔：Wi-Fi 开关后最多等这么久就换过来，不用离开桌面 */
+private const val IP_REFRESH_MS = 3_000L
 
 /**
- * 底部信息：左边时间（大号细体 + 日期），右边版本行。
+ * 底部落款：右下版本行 + debug 包左下 DEBUG 行。
  *
- * 两块各自贴住屏幕的一条边，但**共用同一个底边**（[Tokens.footerBottom]），所以放进
- * 同一个 Row 靠 `Alignment.Bottom` 对齐 —— 两处独立的 bottom padding 在字号不同时
- * 会差出几个像素，看上去就是「一高一低」。版本号运行期从 PackageManager 读，不写死。
+ * 版本号运行期从 PackageManager 读，不写死。正式包与测试包的字面只差有没有左下
+ * 这行 DEBUG 信息，版本号本身不再挂后缀。debug 判定用 applicationInfo 的
+ * FLAG_DEBUGGABLE（工程没开 BuildConfig）。
  */
 @Composable
-private fun ClockOverlay(modifier: Modifier = Modifier) {
+private fun FooterWatermark(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val tokens = LocalTokens.current
-    var now by remember { mutableStateOf(Calendar.getInstance()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = Calendar.getInstance()
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
     val versionName = remember {
         try {
             @Suppress("DEPRECATION")
@@ -890,47 +733,52 @@ private fun ClockOverlay(modifier: Modifier = Modifier) {
             ""
         }
     }
-
-    val hour = now.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
-    val minute = now.get(Calendar.MINUTE).toString().padStart(2, '0')
-    val year = now.get(Calendar.YEAR)
-    val month = now.get(Calendar.MONTH) + 1
-    val day = now.get(Calendar.DAY_OF_MONTH)
-    val weekday = WEEK_CN[now.get(Calendar.DAY_OF_WEEK) - 1]
-
-    Row(
-        modifier = modifier.padding(
-            start = tokens.clockStart,
-            end = tokens.watermarkRight,
-            bottom = tokens.footerBottom,
-        ),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(horizontalAlignment = Alignment.Start) {
-            Text(
-                text = "$hour:$minute",
-                color = Color.White,
-                fontSize = tokens.clockFontSize,
-                fontWeight = FontWeight.Light,
-                letterSpacing = tokens.clockFontSpacing,
-            )
-            Text(
-                text = "${year}年${month}月${day}日 周$weekday",
-                color = Color.White.copy(alpha = 0.58f),
-                fontSize = tokens.clockDateFontSize,
-                modifier = Modifier.padding(top = tokens.clockDateSpacing),
-            )
+    val debuggable = remember {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+    // 只在 debug 包上轮询本机地址；正式包不读网卡，组合里也没有这个循环。
+    // 首帧值 remember 住，别让每次重组都在主线程枚举一遍网卡
+    val initialIp = remember(debuggable) { if (debuggable) currentLanIpv4() else null }
+    val lanIp by produceState(initialValue = initialIp, key1 = debuggable) {
+        if (!debuggable) return@produceState
+        while (true) {
+            value = currentLanIpv4()
+            delay(IP_REFRESH_MS)
         }
+    }
+    Box(modifier = modifier) {
         Text(
-            text = "by tiantian v$versionName",
+            text = versionLine(versionName),
             color = Color.White.copy(alpha = Tokens.WATERMARK_ALPHA),
             fontSize = tokens.watermarkFontSize,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = tokens.watermarkRight, bottom = tokens.footerBottom),
         )
+        if (debuggable) {
+            Text(
+                text = debugIpText(lanIp),
+                fontSize = tokens.watermarkFontSize,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = tokens.watermarkStart, bottom = tokens.footerBottom),
+            )
+        }
     }
 }
 
-private val WEEK_CN = charArrayOf('日', '一', '二', '三', '四', '五', '六')
+/** 版本行文案：正式 / 测试包一致，debug 靠左下 DEBUG 行区分。纯函数，供单测钉住格式 */
+internal fun versionLine(versionName: String): String =
+    "零桌面·zero2 by tiantian v$versionName"
+
+/** DEBUG 行文案：`DEBUG 模式` 青色，` IP：x.x.x.x` 70% 白；取不到局域网地址写「未连接」 */
+internal fun debugIpText(ip: String?): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(color = Tokens.FOCUS_CYAN)) { append("DEBUG 模式") }
+    withStyle(SpanStyle(color = Color.White.copy(alpha = Tokens.DEBUG_IP_ALPHA))) {
+        append(" IP：")
+        append(ip ?: "未连接")
+    }
+}
 
 /**
  * 两次扫描结果是否等价：只比会影响画面的字段（包名、名字、主色、入口、更新时间、

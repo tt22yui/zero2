@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.provider.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,7 +39,7 @@ data class AppEntry(
  */
 object InstalledApps {
 
-    /** 图标解码到 192×192：TV 上图标最大显示 176px，留一点余量给放大 */
+    /** 图标解码到 192×192：图标 160 放大 1.14 倍后要 182px，留一点余量 */
     private const val ICON_PX = 192
 
     /** 主色抽样边长：32×32 足够代表整体色调，又不用遍历整张图 */
@@ -57,11 +56,11 @@ object InstalledApps {
     private val FALLBACK_ACCENT = 0xFF2E2E38.toInt()
 
     /**
-     * 查询所有带 launcher 入口的应用，过滤掉自己，以及**齿轮已经能直达的那个设置**。
+     * 查询所有带 launcher 入口的应用，只过滤掉自己。
      *
      * 用 [Intent.CATEGORY_LAUNCHER] 而不是 LEANBACK_LAUNCHER：老盒子上电视应用
      * 不一定声明 leanback 分类，但一定有 launcher 入口；只要能在电视上点开，
-     * 就该出现在桌面上。
+     * 就该出现在桌面上。系统设置也是普通 launcher 应用，照常出现在这行里。
      *
      * [previous] 是上一份结果（内存里的旧列表或磁盘缓存读出来的快照）：同一个包
      * 若 `lastUpdateTime` 没变且手上有图标，就直接复用它的图标与主色，跳过自适应图标
@@ -72,7 +71,6 @@ object InstalledApps {
         previous: List<AppEntry> = emptyList(),
     ): List<AppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
-        val nativeSettings = nativeSettingsPackage(pm)
         val cachedByPackage = previous.associateBy { it.packageName }
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = try {
@@ -89,7 +87,6 @@ object InstalledApps {
             val appInfo = activityInfo.applicationInfo ?: continue
             val pkg = appInfo.packageName ?: continue
             if (pkg == context.packageName) continue
-            if (pkg == nativeSettings) continue
             if (!seen.add(pkg)) continue
 
             val label = try {
@@ -133,21 +130,6 @@ object InstalledApps {
         pm.getPackageInfo(pkg, 0).lastUpdateTime
     } catch (e: Exception) {
         0L
-    }
-
-    /**
-     * 齿轮（右上角）打开的那个设置包。
-     *
-     * 桌面上不需要第二个同名入口，所以按 `ACTION_SETTINGS` 的解析结果剔掉 ——
-     * **只剔这一个**：这台盒子同时装着 AOSP 原生的 `com.android.settings` 与
-     * TV 版的 `com.android.tv.settings`，后者是独立入口，保留在桌面上。
-     * 按解析结果而不是写死包名，厂商改了设置包的名字也不会漏。
-     */
-    private fun nativeSettingsPackage(pm: PackageManager): String? = try {
-        @Suppress("DEPRECATION")
-        pm.resolveActivity(Intent(Settings.ACTION_SETTINGS), 0)?.activityInfo?.packageName
-    } catch (e: Exception) {
-        null
     }
 
     /**

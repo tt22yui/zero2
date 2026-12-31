@@ -23,8 +23,8 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 - **Adaptive icon**: three layers (background / foreground / monochrome), a fallback for API 23–25, and a 320×180 TV banner.
 - **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
 - **Remote and mouse both work**: D-pad to move, Enter to open, hover to focus.
-- **Battery only where there is one**: a battery icon and percentage sit left of the top-right settings button, turning red at ≤15%; shown only when the device really has a battery — a TV box shows nothing and reserves no space.
-- **An empty desktop still has a face**: with no launchable apps, the centre shows a "seed" — a 176 dashed box holding four white blocks plus a name placeholder bar, with copy and an `↑` hint to system settings underneath. The empty list is completely still; only the initial "Reading apps" scan animates.
+- **Battery only where there is one**: a battery icon and percentage sit in the top-right corner, turning red at ≤15%; shown only when the device really has a battery — a TV box shows nothing and reserves no space.
+- **An empty desktop still has a face**: with no launchable apps, the centre shows a "seed" — a 176 dashed box holding four white blocks plus a name placeholder bar, with copy underneath. The empty list is completely still; only the initial "Reading apps" scan animates.
 - **Almost no dependencies**: Compose, core-ktx and coroutines. No leanback — focus handling is written by hand.
 
 ## Getting started
@@ -60,13 +60,15 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Five unit tests pin down the invariants most likely to break silently:
+Seven unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
 - `BatteryTest` — the "device really has a battery" check: a real phone (reporting a plausible battery voltage) passes, a plugged-in box faking `present=true` with a non-zero board temperature is rejected, and a kernel `/sys/class/power_supply` with no battery type hides the indicator.
 - `EmptyStateTest` — the loading wave and ellipsis phases: peak / fall keyframes land where they should and every phase stays inside its range.
 - `AppCacheCodecTest` — the app-cache index codec: field-for-field round trips (including escaped characters), with bad lines and wrong headers skipped.
+- `VersionLineTest` — the footer copy: the bottom-right version line carries no debug suffix; the bottom-left DEBUG line reads `DEBUG 模式 IP：x.x.x.x`, falls back to `未连接` when offline, and styles its two halves separately.
+- `LocalIpTest` — how the DEBUG-line IP is picked: Wi-Fi / Ethernet beat cellular and tunnels, site-local addresses get an extra tier, loopback and link-local are skipped.
 
 ### Install
 
@@ -89,22 +91,18 @@ You can also open the app on the TV and choose "Always" when prompted.
 | Key | Action |
 | --- | --- |
 | `←` / `→` | Move focus; the row scrolls so the focused tile stays centered; when the apps do not fill the screen the row stays centred and does not scroll |
-| `↑` | Move focus to the settings button in the top-right corner |
-| `↓` | Move focus from the settings button back to the app row |
-| `Enter` / `OK` / `DPAD_CENTER` | Short-press to launch the focused app (open system settings when the settings button has focus); long-press to open the action menu |
+| `Enter` / `OK` / `DPAD_CENTER` | Short-press to launch the focused app; long-press to open the action menu |
 | `MENU` | Open the action menu for the focused app |
-| Mouse hover / click | Focus / launch (clicking the settings button opens system settings directly) |
+| Mouse hover / click | Focus / launch the app |
 | Mouse right-click / long-press | Open the action menu |
 
-The action menu is a per-app context menu reachable from four places: the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The top-right gear hides while it is open (the menu is modal) and the app row drops its highlight, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
+The action menu is a per-app context menu reachable from four places: the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The app row drops its highlight while it is open, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
-The gear button in the top-right corner takes focus with `↑` — a cyan ring and glow appear around it, the gear turns 38° and turns cyan — and opens system settings (`Settings.ACTION_SETTINGS`) with `Enter`; mouse hover focuses it and a click opens settings directly. If the box has no settings screen, a hint is shown instead of a blank screen. The button does not add a separate focus node — it keeps the "single focus node + self-tracked state" convention, with `↑`/`↓` switching only between the app row and the settings button.
+A battery icon and percentage appear in the top-right corner when the device really has a battery (red at ≤15%); a box without one shows nothing and reserves no space. The check does not trust `present` alone: it requires a plausible battery voltage and checks the kernel `/sys/class/power_supply` for a battery type (falling back to the broadcast when the directory is unreadable). Temperature is not evidence — a plugged-in box also reports a non-zero board temperature, so `present=true` with zero voltage is rejected. It is read-only, never takes focus, and hides while the action bar is open.
 
-Left of the gear, a battery icon and percentage appear when the device really has a battery (red at ≤15%); a box without one shows nothing and leaves the gear exactly where it was. The check does not trust `present` alone: it requires a plausible battery voltage and checks the kernel `/sys/class/power_supply` for a battery type (falling back to the broadcast when the directory is unreadable). Temperature is not evidence — a plugged-in box also reports a non-zero board temperature, so `present=true` with zero voltage is rejected. It is read-only, never takes focus, and hides with the gear while the action bar is open.
+System settings has no dedicated entry: it is an ordinary tile in the app row (AOSP `com.android.settings` has a launcher activity, so it simply appears in the list). The row is the only focus region — there is no top-right gear and `↑` / `↓` no longer switch focus. The bottom-right corner carries a version line, `零桌面·zero2 by tiantian vX.Y.Z` (identical for release and debug); debug builds add a bottom-left `DEBUG 模式 IP：x.x.x.x` line (Wi-Fi / Ethernet IPv4, refreshed every 3 seconds, reading `未连接` when no address is available); the top-left brand mark and the bottom-left clock/date are gone.
 
-The settings app the gear already opens — the package that `ACTION_SETTINGS` resolves to, AOSP `com.android.settings` on this box — **no longer appears in the app row**; one entry point is enough. It is filtered by resolution rather than a hard-coded package name, so a vendor rename cannot slip through; a separate TV-settings app (`com.android.tv.settings`) is its own entry and stays visible.
-
-When there is not a single launchable app, the empty state takes over: while the initial scan runs, four white blocks rise and fall in a wave, the name bar pulses and the ellipsis blinks; once the scan finishes empty it settles into a static "seed" (dashed box + four white blocks + name placeholder bar) with copy and an `↑` hint to system settings. **The empty list has no looping animation at all** — a still screen that keeps moving reads as still loading.
+When there is not a single launchable app, the empty state takes over: while the initial scan runs, four white blocks rise and fall in a wave, the name bar pulses and the ellipsis blinks; once the scan finishes empty it settles into a static "seed" (dashed box + four white blocks + name placeholder bar) with copy underneath. **The empty list has no looping animation at all** — a still screen that keeps moving reads as still loading.
 
 The app list is cached on disk (`filesDir/app_cache/`: an `index.txt` index plus `icons/<pkg>.bin` raw ARGB pixels). A cold start synchronously reads the snapshot before `setContent`, so the very first frame is already the populated desktop; the full scan on `onResume` then corrects it, reusing icon and accent whenever `lastUpdateTime` has not changed and rewriting the cache atomically only when something really changed. A `BOOT_COMPLETED` receiver pre-warms the cache in the background after boot (`BootReceiver`, `goAsync`), so even after the process was reclaimed the first launch reads a fresh snapshot. Icons are stored as raw pixels rather than PNG: the cold start decodes them synchronously on the main thread, and a dozen PNG decodes cost nearly a second on old hardware, while raw pixels are just one `createBitmap` copy.
 
@@ -116,19 +114,18 @@ Dimensions are defined against a 1920×1080 canvas and converted at runtime with
 
 | Item | Value |
 | --- | --- |
-| Cell | 272 × 300 (176 icon centered, name in two lines below) |
-| Icon | 176, corner radius 34 |
+| Cell | 256 × 284 (160 icon centered, name in two lines below) |
+| Icon | 160, corner radius 31 |
 | Track padding | 120 on each side |
 | Focus | scale 1.14 + 8% white rounded plate behind the cell; no rings or glow, label stays regular with the same shadow |
 | Unfocused | dimmed to 0.74 |
-| Label | 32, max two lines, width 236, ellipsized |
+| Label | 32, max two lines, width 224, ellipsized |
 | Edge fade | width 150, `#080A0E` 85% → transparent |
 | Action bar | Top band 152 tall with **no backdrop** (the wallpaper shows through); action pills 56 tall, 34 padding each side, 20 between, glass-blue `rgba(14,22,34,.62)` at rest with a 42% white outline, `rgba(18,36,58,.86)` with a cyan outline and glow when focused; title 27 in 72% white with a 70% black text shadow |
-| Brand | Top-left "零桌面 · ZERO2": 21 bold, letter-spacing 5, 70% white, 120 from left, 44 from top; the middle dot is 85% cyan |
-| Settings button | Gear 40 inside a 76 box at top right; when focused a 3px cyan ring + glow + 10% cyan disc appear and the gear turns 38° and turns cyan; 74% white when unfocused |
-| Clock / version line | Clock 92 light at bottom left (date below); bottom-right version line 20 at 40% white reading `by tiantian vX.Y.Z` (versionName read at runtime); both share one bottom edge, bottom-aligned |
-| Battery | Left of the top-right gear: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery |
-| Empty state | Seed box 176, radius 34 (17% white dashed outline, radial fill 5%→1.5% white); four 30×30 white blocks, radius 8, gap 11 (28% white at rest); name bar 140×16, 24 below the box; copy main 40/500 (90% white), sub 26 (46% white), keycap 38×34 + "Open settings" 22 (34% white) |
+| Version line | Bottom right, 20 at 40% white, reading `零桌面·zero2 by tiantian vX.Y.Z` (versionName read at runtime, identical for release and debug), 112 from the right, 62 from the bottom |
+| DEBUG line | Debug builds only (`FLAG_DEBUGGABLE`), bottom left, 20: `DEBUG 模式` in cyan `#7FEAFF` and ` IP：x.x.x.x` at 70% white; 112 from the left, 62 from the bottom, mirroring the version line; the IP refreshes every 3 seconds and falls back to `未连接`; the `INTERNET` permission lives in the debug source set only |
+| Battery | Top right: 58×30 icon, 3 stroke, 30pt text (tabular figures); `#FF6B6B` at ≤15%, otherwise 74% white; takes no space without a battery; 56 from the top, 64 from the right |
+| Empty state | Seed box 176, radius 34 (17% white dashed outline, radial fill 5%→1.5% white); four 30×30 white blocks, radius 8, gap 11 (28% white at rest); name bar 140×16, 24 below the box; copy main 40/500 (90% white), sub 26 (46% white) |
 | Canvas | `#0D1016` |
 
 ### Why the background is a function of the visible app set
@@ -206,12 +203,13 @@ zero2/
 │       │   ├── AndroidManifest.xml
 │       │   ├── res/             # three icon layers + fallback + banner + strings/themes/colors
 │       │   └── java/com/tiantian/zero2/
-│       │       ├── MainActivity.kt        # shell: clock, keys, launching, reorder timing
+│       │       ├── MainActivity.kt        # shell: version / DEBUG line, keys, launching, reorder timing
 │       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling (reuses cached icons)
 │       │       ├── data/AppPrefs.kt       # hidden set (SharedPreferences)
 │       │       ├── data/AppCache.kt       # on-disk app-list cache (index + raw pixel icons)
 │       │       ├── data/BootReceiver.kt   # boot-time cache pre-warm (BOOT_COMPLETED)
 │       │       ├── data/Battery.kt        # battery reading + "real battery" check
+│       │       ├── data/LocalIp.kt        # local LAN IPv4 enumeration and selection (DEBUG line)
 │       │       └── ui/
 │       │           ├── Theme.kt           # design tokens and screen-width scaling
 │       │           ├── Backdrop.kt        # stops / hue sort / signature / drawing + fade
@@ -219,7 +217,8 @@ zero2/
 │       │           ├── EmptyState.kt      # empty seed + loading wave
 │       │           ├── BatteryIndicator.kt# top-right battery icon + percentage
 │       │           └── Frecency.kt        # ordering (14-day half-life)
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest
+│       ├── debug/AndroidManifest.xml # debug only: INTERNET permission for the DEBUG-line NIC read
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / VersionLineTest / LocalIpTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # single module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
