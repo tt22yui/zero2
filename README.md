@@ -18,7 +18,7 @@
 - **单排布局**：一行图标横向排开，焦点项放大 14% 并衬 8% 透明白底圆角选框，非焦点压暗到 74%。焦点位置固定居中，列表在下面滚；应用不足一屏时整行水平居中、不滚动。
 - **背景是纯函数**：色带只由「已安装应用的图标主色集合」决定。用哪个应用、用得多少、焦点在哪，都不影响背景的颜色与排列——顺序变了背景也逐像素不变。
 - **真实应用列表**：走 `PackageManager` 查 launcher activity，图标解码成 Bitmap，主色在 IO 线程抽。不是预设名单。
-- **frecency 排序**：常用应用往前推，半衰期 14 天，同分按拼音再按包名。只在回到桌面那一刻重排，打开应用时顺序不动。
+- **frecency 排序**：常用应用往前推，半衰期 14 天，同分按拼音再按包名。只在回到桌面那一刻重排，打开应用时顺序不动。计数与最近使用时间落在 `SharedPreferences`（`zero2_prefs` 的 `frecency` 键），进程被杀、重启或换包安装后顺序不退回拼音。
 - **应用列表落盘缓存**：扫描结果写到 `filesDir/app_cache/`（索引 + 图标原始像素），冷启动第一帧直接读缓存把桌面画出来，不再先闪加载动画；每次回到桌面仍会后台重扫校正，未更新的包复用图标与主色，开机 `BOOT_COMPLETED` 也会后台预热一次。
 - **自适应图标**：三层（背景 / 前景 / 单色）+ API 23~25 回落 + 320×180 电视横幅。
 - **尺寸跟随屏宽**：所有尺寸按 `屏宽dp / 1920` 换算，不同 dpi 的盒子上屏宽占比一致，不会出现「换个盒子一屏少两个图标」。
@@ -60,7 +60,7 @@ export ANDROID_HOME=<Android SDK 目录>
 ./gradlew :app:testDebugUnitTest
 ```
 
-八个单元测试钉住了最容易悄悄坏掉的约定：
+十个单元测试钉住了最容易悄悄坏掉的约定：
 
 - `BackdropArtTest` —— 背景的色标序列、签名、逐像素结果都只是「颜色多重集」的函数，与输入排列无关；增删一个应用必须让签名改变。
 - `TokensTest` —— `Tokens.forScreenWidthDp` 的换算在 1080p @ 240dpi 下与旧的「写死 1.5」逐 token 等价。
@@ -70,6 +70,8 @@ export ANDROID_HOME=<Android SDK 目录>
 - `IconSizingTest` —— 图标解码档位：按屏幕物理宽度在 192 / 256 / 384 / 512 中选最小够用的一档，覆盖焦点放大 1.14 倍。
 - `VersionLineTest` —— 底部落款文案：右下版本行不带 debug 后缀；左下 DEBUG 行格式 `DEBUG 模式 IP：x.x.x.x`，取不到地址写「未连接」，两段颜色分开。
 - `LocalIpTest` —— DEBUG 行 IP 的选取：Wi-Fi / 以太网优先于蜂窝与隧道，站点本地地址再加一档，跳过回环与链路本地地址。
+- `FrecencyCodecTest` —— frecency 记录编解码：逐字段往返一致，旧版本头与坏行（非法分数、负时间、零次数）直接跳过。
+- `FrecencyTest` —— frecency 计分与恢复：首次打开记 1 分、隔一个半衰期再打开先衰减再 +1；靠回调快照重建后次数与排序值不变；常用应用排在未用应用之前，同分按拼音；脏的初始记录被忽略。
 
 ### 安装到电视
 
@@ -85,7 +87,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 
 也可以在电视上打开应用，按提示选择「始终使用」。
 
-> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`：隐藏集合存在应用数据里，也会一起没掉（frecency 本就未持久化）。
+> debug 包与 release 包签名不同，**不能互相覆盖安装**。换包前先 `adb uninstall com.tiantian.zero2`：隐藏集合与 frecency 计数都存在应用数据里，也会一起没掉。
 
 ## 交互
 
@@ -210,6 +212,7 @@ zero2/
 │       │       ├── MainActivity.kt        # 壳层：版本行 / DEBUG 行、按键、启动应用、重排时机
 │       │       ├── data/InstalledApps.kt  # PackageManager 查询 + 图标解码 + 主色抽样（复用旧图标）
 │       │       ├── data/AppPrefs.kt       # 隐藏集合（SharedPreferences）
+│       │       ├── data/FrecencyStore.kt  # frecency 计数落盘（SharedPreferences）
 │       │       ├── data/AppCache.kt       # 应用列表磁盘缓存（索引 + 原始像素图标）
 │       │       ├── data/BootReceiver.kt   # 开机预热缓存（BOOT_COMPLETED）
 │       │       ├── data/Battery.kt        # 电量读取与「真带电池」判定
@@ -222,7 +225,7 @@ zero2/
 │       │           ├── BatteryIndicator.kt# 右上角电量图标与百分比
 │       │           └── Frecency.kt        # 排序（半衰期 14 天）
 │       ├── debug/AndroidManifest.xml # 仅 debug：DEBUG 行读网卡 IP 所需的 INTERNET 权限
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest / FrecencyCodecTest / FrecencyTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # 单 module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
@@ -234,7 +237,6 @@ zero2/
 ## 已知限制
 
 - **没有打开动画**：Enter 直接 `startActivity`，没有图标从图块飞到大屏中央的过渡。
-- **frecency 不持久化**：进程被杀就归零，冷启动顺序退化为按拼音。接口按最终形态留好了。
 - **操作栏是纯文字胶囊**：没有图标，也不支持拖动排序；隐藏的应用只能在「显示已隐藏」里逐个恢复。
 - **焦点是「单一焦点节点 + 自己算索引」**：遥控器手感稳，代价是没有 Compose 默认的焦点搜索，也没有逐项的读屏语义。
 - **背景位图在主线程生成**：400×225 逐像素 + 两遍模糊约 7ms，装/卸应用触发重画那一下有掉一帧的风险。
@@ -246,7 +248,7 @@ zero2/
 | # | 项 | 说明 |
 | --- | --- | --- |
 | 1 | 打开动画 | 量出图块位置，图标从图块飞到大屏中央再 `startActivity` |
-| 2 | frecency 持久化 | `records` 落到 SharedPreferences，格式 `pkg → score\|lastUsedMs\|launches` |
+| 2 | frecency 持久化 | **已实现**：`FrecencyStore` 把 `pkg → score\|lastUsedMs\|launches` 写到 `zero2_prefs` 的 `frecency` 键，每次打开应用后写回快照，冷启动读回 |
 | 3 | 操作栏 | **已实现**：`MENU` / 长按 `OK` / 右键 / 鼠标长按打开，隐藏 / 卸载 / 恢复隐藏，隐藏集合走 `AppPrefs` 落盘 |
 | 4 | 背景色标持久化 | 冷启动不必重新取色，开机就是昨天那个天色 |
 | 5 | V2 / V3 | 应用超过三十个时单排要滚很远，先量真实机器上的数量再定 |

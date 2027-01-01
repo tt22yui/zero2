@@ -18,7 +18,7 @@ Built to replace the stock launcher on a TV box. Install it, set it as the defau
 - **Single row layout**: apps in one horizontal row. The focused tile scales to 1.14× over an 8% white rounded plate; the rest dim to 0.74. Focus stays pinned at the centre of the screen while the row scrolls underneath; when the apps do not fill the screen, the whole row is centred and does not scroll.
 - **Background as a pure function**: the colour band depends only on the *set* of icon accent colours of installed apps. Usage, ordering and focus never affect it — reorder the list and the background stays pixel-identical.
 - **Real app list**: resolved through `PackageManager`, icons decoded to bitmaps, accent colours sampled on an IO thread. Nothing is hardcoded.
-- **Frecency ordering**: frequently used apps move forward, 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app.
+- **Frecency ordering**: frequently used apps move forward with a 14-day half-life, ties broken by pinyin then package name. Reordering happens only when you return to the launcher — the row never shifts while you are opening an app. Counts and last-used times live in `SharedPreferences` (`frecency` key in `zero2_prefs`), so the order does not fall back to pinyin after the process is killed, the device reboots, or the app is reinstalled.
 - **On-disk app-list cache**: scan results are written to `filesDir/app_cache/` (index + raw icon pixels), so a cold start paints the populated desktop on its very first frame instead of flashing the loading state. Every return to the launcher still rescans in the background and reuses icons and accents for unchanged packages; `BOOT_COMPLETED` also pre-warms the cache once at boot.
 - **Adaptive icon**: three layers (background / foreground / monochrome), a fallback for API 23–25, and a 320×180 TV banner.
 - **Screen-relative sizing**: every dimension is derived from `screenWidthDp / 1920`, so a different dpi box does not change how much of the screen the row occupies.
@@ -60,7 +60,7 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Eight unit tests pin down the invariants most likely to break silently:
+Ten unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
@@ -70,6 +70,8 @@ Eight unit tests pin down the invariants most likely to break silently:
 - `IconSizingTest` — icon decode tiers: picks the smallest sufficient size from 192 / 256 / 384 / 512 based on physical screen width, covering the 1.14× focus scale.
 - `VersionLineTest` — the footer copy: the bottom-right version line carries no debug suffix; the bottom-left DEBUG line reads `DEBUG 模式 IP：x.x.x.x`, falls back to `未连接` when offline, and styles its two halves separately.
 - `LocalIpTest` — how the DEBUG-line IP is picked: Wi-Fi / Ethernet beat cellular and tunnels, site-local addresses get an extra tier, loopback and link-local are skipped.
+- `FrecencyCodecTest` — the frecency record codec: field-for-field round trips, with wrong version headers and bad lines (non-finite scores, negative timestamps, zero launches) skipped.
+- `FrecencyTest` — frecency scoring and restore: a first launch scores 1, a second launch one half-life later decays first then adds 1; rebuilding from the callback snapshot keeps launches and ranks; used apps sort before unused ones and ties break by pinyin; dirty initial records are ignored.
 
 ### Install
 
@@ -85,7 +87,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # old
 
 You can also open the app on the TV and choose "Always" when prompted.
 
-> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; the hidden set lives in app data and goes with it too (frecency was never persisted).
+> Debug and release builds are signed with different keys and **cannot overwrite each other**. Run `adb uninstall com.tiantian.zero2` before switching; both the hidden set and the frecency counts live in app data and go with it too.
 
 ## Controls
 
@@ -210,6 +212,7 @@ zero2/
 │       │       ├── MainActivity.kt        # shell: version / DEBUG line, keys, launching, reorder timing
 │       │       ├── data/InstalledApps.kt  # PackageManager query + icon decode + colour sampling (reuses cached icons)
 │       │       ├── data/AppPrefs.kt       # hidden set (SharedPreferences)
+│       │       ├── data/FrecencyStore.kt  # frecency counts on disk (SharedPreferences)
 │       │       ├── data/AppCache.kt       # on-disk app-list cache (index + raw pixel icons)
 │       │       ├── data/BootReceiver.kt   # boot-time cache pre-warm (BOOT_COMPLETED)
 │       │       ├── data/Battery.kt        # battery reading + "real battery" check
@@ -222,7 +225,7 @@ zero2/
 │       │           ├── BatteryIndicator.kt# top-right battery icon + percentage
 │       │           └── Frecency.kt        # ordering (14-day half-life)
 │       ├── debug/AndroidManifest.xml # debug only: INTERNET permission for the DEBUG-line NIC read
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest / FrecencyCodecTest / FrecencyTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # single module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10
@@ -234,7 +237,6 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 ## Known limitations
 
 - **No open animation**: Enter calls `startActivity` directly; there is no shared-element flight from the tile to the screen center.
-- **Frecency is not persisted**: a killed process resets the order to pinyin. The API is already shaped for persistence.
 - **The action menu is plain text pills**: no icons and no drag-to-reorder; hidden apps are restored one at a time from "Show hidden".
 - **Focus is a single focus node with a self-computed index**, not one `focusable()` per tile. That keeps the D-pad feel predictable, at the cost of Compose's default focus search and per-item accessibility semantics.
 - **Background bitmap is generated on the main thread**: 400×225 per-pixel work plus two blur passes, roughly 7 ms; the repaint triggered by an install may drop a frame on weak hardware.
@@ -246,7 +248,7 @@ The design prototypes live in `prototype/` (single-file HTML, open them directly
 | # | Item | Note |
 | --- | --- | --- |
 | 1 | Open animation | Measure the tile, fly the icon to screen center, then `startActivity` |
-| 2 | Persist frecency | Store `records` in SharedPreferences as `pkg → score\|lastUsedMs\|launches` |
+| 2 | Persist frecency | **Done**: `FrecencyStore` writes `pkg → score\|lastUsedMs\|launches` to the `frecency` key in `zero2_prefs` after each launch and loads it back on cold start |
 | 3 | Action bar | **Done**: opened by `MENU` / long-press `OK` / right-click / mouse long-press; hide / uninstall / restore, hidden set persisted via `AppPrefs` |
 | 4 | Persist background stops | Skip re-sampling on cold start — boot into yesterday's colours |
 | 5 | V2 / V3 layouts | A single row scrolls far past ~30 apps; measure real device counts first |

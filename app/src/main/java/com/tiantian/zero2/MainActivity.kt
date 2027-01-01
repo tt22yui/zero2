@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import com.tiantian.zero2.data.AppCache
 import com.tiantian.zero2.data.AppEntry
 import com.tiantian.zero2.data.AppPrefs
+import com.tiantian.zero2.data.FrecencyStore
 import com.tiantian.zero2.data.InstalledApps
 import com.tiantian.zero2.data.currentLanIpv4
 import com.tiantian.zero2.ui.Backdrop
@@ -145,7 +146,14 @@ private class OkPressState {
 private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
     val context = LocalContext.current
     val tokens = LocalTokens.current
-    val frecency = remember { Frecency() }
+    // 计数落盘在 zero2_prefs：冷启动读回上次的记录，之后每次打开应用写回一份快照。
+    // 不落盘的话进程一被杀顺序就退回拼音，常用应用会「白点」。
+    val frecency = remember {
+        Frecency(
+            initial = FrecencyStore.load(context),
+            onChanged = { FrecencyStore.save(context, it) },
+        )
+    }
     val prefs = remember { AppPrefs(context) }
 
     var apps by remember { mutableStateOf(initialApps) }
