@@ -1,6 +1,6 @@
 ---
 name: release
-description: "zero2 的发布流程（定版 + 本地正式版 APK）：versionCode / versionName 默认 patch +1、只提交 app/build.gradle.kts、打 annotated tag vX.Y.Z、本机 assembleRelease 出正式包，默认不推送不上传。触发场景：发布 / 发版 / 出个版本 / release / 升版本号 / 定版 / 打个版本 tag。"
+description: "zero2 的发布流程（定版 + 本地正式版 APK）：versionCode / versionName 默认 patch +1、版本号与发布记录表进同一个定版提交、打 annotated tag vX.Y.Z、本机 assembleRelease 出正式包，默认不推送不上传。触发场景：发布 / 发版 / 出个版本 / release / 升版本号 / 定版 / 打个版本 tag。"
 ---
 
 # zero2 · 发布（定版 + 本地正式包）
@@ -55,19 +55,22 @@ git tag --list "v*" --sort=-v:refname | head -5
 - 不在 `main` → 提一句，不阻断。
 - 上一版 tag 与 `versionName` 对不上 → 让用户定基准，别猜。
 
-**1 · 改版本号**
+**1 · 改版本号与发布记录**
 
-`app/build.gradle.kts` 的 `versionCode` +1、`versionName` 改成新版本。
+`app/build.gradle.kts` 的 `versionCode` +1、`versionName` 改成新版本；同时在 `ai/skills/release.md`
+底部「发布记录」表补一行 `| vX.Y.Z | 当天日期 | 一句话内容 |`。
 
-**2 · 只提交这一个文件**
+**2 · 只提交这两个文件**
 
 ```bash
-git add app/build.gradle.kts
+git add app/build.gradle.kts ai/skills/release.md
 git commit -m "chore(release): vX.Y.Z"
 ```
 
 提交信息固定 `chore(release): vX.Y.Z`（格式见 `AGENTS.md`「提交信息」）。
 版本号本身就是标题，别再往里塞一段改动描述——真正的说明在 tag message 里。
+**发布记录表必须和版本号进同一个提交**，不要再单开 `docs(release): 发布记录补上 vX.Y.Z`，
+一个版本只留一条定版提交，tag 也指向它。
 
 **3 · 打 annotated tag**
 

@@ -18,7 +18,7 @@
 其余都是「读错就做错」，只有这三条是「忘了就出事」。
 
 1. **发布 = 定版，不是打包/上传/推送**：改 `app/build.gradle.kts` 的 `versionCode` + `versionName`
-   （默认 patch +1）→ 只提交这一个文件 → 打 annotated tag `vX.Y.Z`。用户没说「推送」就**不推送**。
+   （默认 patch +1）并在 `ai/skills/release.md` 的发布记录表补一行 → 只提交这两个文件 → 打 annotated tag `vX.Y.Z`。用户没说「推送」就**不推送**。
    详见 `ai/skills/release.md`。
 2. **只提交本次涉及的文件，禁止 `git add -A` / `git add .`**。
 3. **暂存区有未提交的内容就先停下提醒**，列明细让用户决定，绝不把别的改动卷进版本提交。
