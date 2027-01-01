@@ -6,7 +6,7 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /** 电池电量读数。只有确认设备真有电池时才存在（见 [parseBattery]）。 */
-data class BatteryStatus(val percent: Int)
+data class BatteryStatus(val percent: Int, val charging: Boolean = false)
 
 private const val MIN_BATTERY_VOLTAGE_MV = 1000
 private const val MAX_BATTERY_VOLTAGE_MV = 20000
@@ -35,6 +35,16 @@ internal fun levelToPercent(level: Int, scale: Int): Int {
     return (level * 100f / scale).roundToInt().coerceIn(0, 100)
 }
 
+/**
+ * 是否处于充电状态。广播的 `EXTRA_STATUS` 是充电 / 已充满，或有任意供电来源
+ * （`EXTRA_PLUGGED` 非 0：AC、USB、无线）时都算——有些机器电量封顶后
+ * 状态会在 CHARGING 与 NOT_CHARGING 之间跳，但插着电的语义没变。
+ */
+internal fun isCharging(status: Int, plugged: Int): Boolean =
+    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL ||
+        plugged != 0
+
 /** 结合内核 sysfs 与广播读数得出电量；任一证据明确否定电池就返回 null。 */
 internal fun resolveBatteryStatus(
     present: Boolean,
@@ -42,11 +52,16 @@ internal fun resolveBatteryStatus(
     scale: Int,
     voltage: Int,
     temperature: Int = 0,
+    status: Int = BatteryManager.BATTERY_STATUS_UNKNOWN,
+    plugged: Int = 0,
     sysfsHasBattery: Boolean? = null,
 ): BatteryStatus? {
     if (sysfsHasBattery == false) return null
     if (!isRealBattery(present, level, scale, voltage, temperature)) return null
-    return BatteryStatus(levelToPercent(level, scale))
+    return BatteryStatus(
+        percent = levelToPercent(level, scale),
+        charging = isCharging(status, plugged),
+    )
 }
 
 /**
@@ -62,6 +77,11 @@ fun parseBattery(intent: Intent?, sysfsHasBattery: Boolean? = null): BatteryStat
         scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1),
         voltage = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
         temperature = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
+        status = intent.getIntExtra(
+            BatteryManager.EXTRA_STATUS,
+            BatteryManager.BATTERY_STATUS_UNKNOWN,
+        ),
+        plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
         sysfsHasBattery = sysfsHasBattery ?: hasBatterySupply(),
     )
 }

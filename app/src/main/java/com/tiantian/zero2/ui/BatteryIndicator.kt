@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -34,7 +35,8 @@ import com.tiantian.zero2.data.parseBattery
  *
  * 只在**确认设备带电池**时出现（判定见 [parseBattery]）：电视盒子没有电池，这里
  * 一帧都不画，也不占位置；手机上有电池才显示。读数来自 `ACTION_BATTERY_CHANGED`
- * 粘性广播，插拔电源或电量变化时自动刷新。非交互控件，不参与焦点。
+ * 粘性广播，插拔电源或电量变化时自动刷新。充电中在电池体中央叠一个小雷电，
+ * 同时把填充透明度压暗，免得满电时白底白闪电看不见。非交互控件，不参与焦点。
  */
 @Composable
 fun BatteryIndicator(modifier: Modifier = Modifier) {
@@ -89,7 +91,7 @@ fun BatteryIndicator(modifier: Modifier = Modifier) {
                 size = Size(nubW, nubH),
                 cornerRadius = CornerRadius(nubW / 2f, nubW / 2f),
             )
-            // 内部按百分比填充
+            // 内部按百分比填充。充电时压暗一档，给叠在上面的白色雷电留对比
             val inset = stroke + h * 0.14f
             val innerW = bodyW - inset * 2f
             val innerH = h - inset * 2f
@@ -97,11 +99,30 @@ fun BatteryIndicator(modifier: Modifier = Modifier) {
             if (fillW > 0f) {
                 val r = minOf(innerH * 0.22f, fillW / 2f)
                 drawRoundRect(
-                    color = tint.copy(alpha = alpha),
+                    color = tint.copy(alpha = if (current.charging) alpha * 0.38f else alpha),
                     topLeft = Offset(inset, inset),
                     size = Size(fillW, innerH),
                     cornerRadius = CornerRadius(r, r),
                 )
+            }
+            // 充电中：电池体中央叠一个小雷电（常见状态栏画法）
+            if (current.charging) {
+                val boltH = h * 0.76f
+                val boltW = boltH * 0.66f
+                val cx = bodyW / 2f
+                val cy = h / 2f
+                fun bx(f: Float) = cx + f * boltW
+                fun by(f: Float) = cy + f * boltH
+                val bolt = Path().apply {
+                    moveTo(bx(0.18f), by(-0.5f))
+                    lineTo(bx(-0.38f), by(0.08f))
+                    lineTo(bx(-0.02f), by(0.08f))
+                    lineTo(bx(-0.18f), by(0.5f))
+                    lineTo(bx(0.38f), by(-0.08f))
+                    lineTo(bx(0.02f), by(-0.08f))
+                    close()
+                }
+                drawPath(bolt, color = tint.copy(alpha = alpha))
             }
         }
         Text(

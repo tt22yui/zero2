@@ -1,5 +1,6 @@
 package com.tiantian.zero2.data
 
+import android.os.BatteryManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -95,6 +96,46 @@ class BatteryTest {
             dir.deleteRecursively()
         }
         assertNull(hasBatterySupply(File(dir, "missing")))
+    }
+
+    @Test
+    fun `charging comes from status or any power source`() {
+        // 充电中 / 已充满
+        assertTrue(isCharging(BatteryManager.BATTERY_STATUS_CHARGING, 0))
+        assertTrue(isCharging(BatteryManager.BATTERY_STATUS_FULL, 0))
+        // 状态在 NOT_CHARGING 但插着电（AC / USB / 无线）：仍算充电
+        assertTrue(isCharging(BatteryManager.BATTERY_STATUS_NOT_CHARGING, BatteryManager.BATTERY_PLUGGED_AC))
+        assertTrue(isCharging(BatteryManager.BATTERY_STATUS_UNKNOWN, BatteryManager.BATTERY_PLUGGED_USB))
+        assertTrue(isCharging(BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_PLUGGED_WIRELESS))
+        // 没插电、也没在充电
+        assertFalse(isCharging(BatteryManager.BATTERY_STATUS_DISCHARGING, 0))
+        assertFalse(isCharging(BatteryManager.BATTERY_STATUS_NOT_CHARGING, 0))
+        assertFalse(isCharging(BatteryManager.BATTERY_STATUS_UNKNOWN, 0))
+    }
+
+    @Test
+    fun `resolveBatteryStatus carries charging flag`() {
+        val charging = resolveBatteryStatus(
+            present = true,
+            level = 60,
+            scale = 100,
+            voltage = 4100,
+            status = BatteryManager.BATTERY_STATUS_CHARGING,
+            plugged = BatteryManager.BATTERY_PLUGGED_USB,
+            sysfsHasBattery = true,
+        )
+        assertEquals(BatteryStatus(60, charging = true), charging)
+
+        val unplugged = resolveBatteryStatus(
+            present = true,
+            level = 60,
+            scale = 100,
+            voltage = 4100,
+            status = BatteryManager.BATTERY_STATUS_DISCHARGING,
+            plugged = 0,
+            sysfsHasBattery = true,
+        )
+        assertEquals(BatteryStatus(60, charging = false), unplugged)
     }
 
     @Test
