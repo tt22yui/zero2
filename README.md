@@ -60,13 +60,14 @@ export ANDROID_HOME=<Android SDK 目录>
 ./gradlew :app:testDebugUnitTest
 ```
 
-七个单元测试钉住了最容易悄悄坏掉的约定：
+八个单元测试钉住了最容易悄悄坏掉的约定：
 
 - `BackdropArtTest` —— 背景的色标序列、签名、逐像素结果都只是「颜色多重集」的函数，与输入排列无关；增删一个应用必须让签名改变。
 - `TokensTest` —— `Tokens.forScreenWidthDp` 的换算在 1080p @ 240dpi 下与旧的「写死 1.5」逐 token 等价。
 - `BatteryTest` —— 「设备真带电池」的判定：真手机（报出合理电池电压）算有电池，只插电却上报 `present=true` 与非零主板温度的盒子被拒；内核 `/sys/class/power_supply` 无电池类型时直接隐藏。
 - `EmptyStateTest` —— 加载中波浪与省略号的相位：峰值 / 回落关键帧位置准确，所有时刻都落在取值区间内。
-- `AppCacheCodecTest` —— 应用缓存索引的编解码：逐字段往返一致（含转义字符），坏行与错误版本头直接跳过。
+- `AppCacheCodecTest` —— 应用缓存索引的编解码：逐字段往返一致（含转义字符），坏行与错误版本头（含旧版 v1）直接跳过。
+- `IconSizingTest` —— 图标解码档位：按屏幕物理宽度在 192 / 256 / 384 / 512 中选最小够用的一档，覆盖焦点放大 1.14 倍。
 - `VersionLineTest` —— 底部落款文案：右下版本行不带 debug 后缀；左下 DEBUG 行格式 `DEBUG 模式 IP：x.x.x.x`，取不到地址写「未连接」，两段颜色分开。
 - `LocalIpTest` —— DEBUG 行 IP 的选取：Wi-Fi / 以太网优先于蜂窝与隧道，站点本地地址再加一档，跳过回环与链路本地地址。
 
@@ -95,8 +96,11 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 | `MENU` | 打开当前焦点应用的操作栏 |
 | 鼠标悬停 / 点击 | 聚焦 / 打开应用 |
 | 鼠标右键 / 长按 | 打开操作栏 |
+| 触屏左滑 / 右滑 | 轨道跟手移动，松手吸附到相邻应用；一次最多跨 3 格，滑不到半格不算 |
+| 触屏轻点 | 打开应用；操作栏打开时点胶囊执行动作，点其它地方收起操作栏 |
+| 触屏长按应用 | 按下轻微回弹，按住弹出操作栏 |
 
-操作栏是应用的上下文菜单，`MENU` 键、遥控器长按 `OK`、鼠标右键、鼠标长按四个入口都通向它：隐藏、卸载，末项「显示已隐藏」列出被隐藏的应用供恢复。图标的先后不由用户手动指定——它就是使用频率的排序结果。**它是顶部的一条横带**，不是贴着鼠标往下长的那种下拉框：电视上没有鼠标，视线常落在画面上部，遥控器也只有方向键，所以动作横排、左右键选，`↑` / `↓` / `MENU` / 返回键退出。横带**不铺底色**——背景在那个位置照原样透出来，可读性由胶囊自己那层淡黑和标题的文字阴影承担。打开期间应用行高亮也收起，屏幕上同一时刻只留一个焦点。隐藏集合写在 `SharedPreferences`（`zero2_prefs`），重启后仍然生效；隐藏改变可见集合，背景因此重画是允许的。卸载走 `ACTION_DELETE`，由系统弹确认框，launcher 不静默删别人的包。
+操作栏是应用的上下文菜单，`MENU` 键、遥控器长按 `OK`、鼠标右键、鼠标/触屏长按都通向它：隐藏、卸载，末项「显示已隐藏」列出被隐藏的应用供恢复。图标的先后不由用户手动指定——它就是使用频率的排序结果。**它是顶部的一条横带**，不是贴着鼠标往下长的那种下拉框：电视上没有鼠标，视线常落在画面上部，遥控器也只有方向键，所以动作横排、左右键选，`↑` / `↓` / `MENU` / 返回键退出；触屏点空白处或点别的图块同样收起。横带**不铺底色**——背景在那个位置照原样透出来，可读性由胶囊自己那层淡黑和标题的文字阴影承担。打开期间应用行高亮也收起，屏幕上同一时刻只留一个焦点。隐藏集合写在 `SharedPreferences`（`zero2_prefs`），重启后仍然生效；隐藏改变可见集合，背景因此重画是允许的。卸载走 `ACTION_DELETE`，由系统弹确认框，launcher 不静默删别人的包。
 
 右上角在设备真有电池时显示电量（图标 + 百分比，≤15% 变红）；无电池的盒子不显示，也不占位。判定不只看 `present`：要求合理范围内的电池电压，并核对内核 `/sys/class/power_supply` 有没有电池类型（目录不可读时退回广播判据）。温度不作证据——只插电的盒子也会报出非零的主板温度，挡掉这类 `present=true`、电压 0 的假电池。它是只读状态，不参与焦点，操作栏打开时收起。
 
@@ -104,7 +108,7 @@ adb shell pm set-home-activity com.tiantian.zero2/.MainActivity            # 更
 
 一个可启动的应用都没有时显示空状态：启动扫描期间四块白块依次起伏成波浪、名字条呼吸、省略号渐显；扫描结束仍为空就切成静态的「种子」（虚线框 + 四块白块 + 名字占位条）配说明文案。**空列表不挂任何循环动画**——静下来的一屏如果还在动，会被当成还在加载。
 
-应用列表会落盘缓存（`filesDir/app_cache/`：`index.txt` 索引 + `icons/<包名>.bin` 原始 ARGB 像素）。冷启动在 `setContent` 之前同步读一次快照，第一帧就是带应用的桌面；随后 `onResume` 的完整扫描覆盖校正，`lastUpdateTime` 没变的包直接复用图标与主色，结果真变了才原子重写缓存。`BOOT_COMPLETED` 接收器在开机后后台预热一次（`BootReceiver`，`goAsync`），进程被回收后再进桌面也能读到最新快照。图标存原始像素而非 PNG：主线程冷启动要同步解，十几张 PNG 在老机上解码近一秒，原始像素只是一次 `createBitmap` 拷贝。
+应用列表会落盘缓存（`filesDir/app_cache/`：`index.txt` 索引 + `icons/<包名>.bin` 原始 ARGB 像素）。冷启动在 `setContent` 之前同步读一次快照，第一帧就是带应用的桌面；随后 `onResume` 的完整扫描覆盖校正，`lastUpdateTime` 没变且磁盘上图标分辨率够用的包直接复用图标与主色，结果真变了才原子重写缓存；索引头升到 `v2`，旧版 192px 缓存自动失效重扫。`BOOT_COMPLETED` 接收器在开机后后台预热一次（`BootReceiver`，`goAsync`），进程被回收后再进桌面也能读到最新快照。图标存原始像素而非 PNG：主线程冷启动要同步解，十几张 PNG 在老机上解码近一秒，原始像素只是一次 `createBitmap` 拷贝。图标按屏幕物理宽度解码为 192 / 256 / 384 / 512 见方（1080p 是 192，4K 是 384），由 `Drawable.draw` 统一渲染，自适应图标前后景自己合成、低密度位图也按自身 density 缩放；低于该分辨率的旧缓存会在重扫时补写。
 
 两侧渐隐只在「还能继续滚」的那一侧出现：滚到最左，左边的暗角自动消失，不留无意义的黑边。
 
@@ -218,7 +222,7 @@ zero2/
 │       │           ├── BatteryIndicator.kt# 右上角电量图标与百分比
 │       │           └── Frecency.kt        # 排序（半衰期 14 天）
 │       ├── debug/AndroidManifest.xml # 仅 debug：DEBUG 行读网卡 IP 所需的 INTERNET 权限
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / VersionLineTest / LocalIpTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # 单 module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10

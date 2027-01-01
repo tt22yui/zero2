@@ -3,6 +3,7 @@ package com.tiantian.zero2.data
 import android.content.Context
 import android.graphics.Bitmap
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -16,7 +17,8 @@ import java.nio.ByteOrder
  * 目录结构：
  * - `index.txt`：元数据，每行一个应用（包名 / 主色 / 更新时间 / 入口 / 名字），纯文本，
  *   编解码见 [AppCacheCodec]；
- * - `icons/<包名>.bin`：192×192 图标的原始 ARGB 像素（8 字节宽高头 + 像素）。
+ * - `icons/<包名>.bin`：图标的原始 ARGB 像素（8 字节宽高头 + 像素），边长按屏幕物理宽度
+ *   在 192 / 256 / 384 / 512 中选，见 `InstalledApps.iconSizeForScreenWidthPx`。
  *   不用 PNG：读的时候要在主线程冷启动前同步解出来，PNG 解码在老机上一次要几十毫秒，
  *   十几张就将近一秒；原始像素只要 memcpy 级别的一步 `createBitmap`，写盘也省掉压缩。
  *
@@ -77,8 +79,8 @@ object AppCache {
     }
 
     /**
-     * 把一份完整扫描结果落盘。图标按包名存 PNG；`updatedAt` 没变的图标不重新压缩，
-     * 已不在列表里的旧图标顺手删掉。
+     * 把一份完整扫描结果落盘。图标按包名存原始像素；`updatedAt` 没变且分辨率够用的
+     * 图标不重写，已不在列表里的旧图标顺手删掉。
      */
     @Synchronized
     fun write(context: Context, apps: List<AppEntry>) {
@@ -87,11 +89,12 @@ object AppCache {
         if (!root.isDirectory && !root.mkdirs()) return
         if (!iconDir.isDirectory && !iconDir.mkdirs()) return
 
-        // 旧索引里各包的 updatedAt：没变的图标不必重写
+        // 旧索引里各包的 updatedAt：只有同版本缓存才可复用图标，v1 → v2 升级时全量重写
         val oldUpdatedAt = try {
             val metaFile = File(root, META)
-            if (metaFile.isFile) {
-                AppCacheCodec.decode(metaFile.readText()).associate { it.packageName to it.updatedAt }
+            val text = if (metaFile.isFile) metaFile.readText() else ""
+            if (text.startsWith(AppCacheCodec.HEADER + "\n")) {
+                AppCacheCodec.decode(text).associate { it.packageName to it.updatedAt }
             } else {
                 emptyMap()
             }
@@ -105,7 +108,12 @@ object AppCache {
             val name = iconFileName(app.packageName)
             wantIcons += name
             val target = File(iconDir, name)
-            if (target.isFile && oldUpdatedAt[app.packageName] == app.updatedAt) continue
+            // 包没更新时，只有磁盘上那张图的分辨率也够用才跳过重写：
+            // 同一份 v2 缓存被搬到更高分辨率的屏幕上时，要用新边长补写一次
+            if (target.isFile && oldUpdatedAt[app.packageName] == app.updatedAt) {
+                val diskSide = iconFileSide(target)
+                if (diskSide >= icon.width && diskSide >= icon.height) continue
+            }
 
             val tmp = File(iconDir, "$name.tmp")
             try {
@@ -146,6 +154,22 @@ object AppCache {
     }
 
     private fun iconFileName(packageName: String) = "$packageName.$ICON_EXT"
+
+    /** 只读文件头 8 字节拿边长；文件缺失或损坏返回 -1，让调用方重写 */
+    private fun iconFileSide(file: File): Int = try {
+        FileInputStream(file).use { input ->
+            val head = ByteArray(ICON_HEADER)
+            if (input.read(head) != ICON_HEADER) -1
+            else {
+                val buf = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
+                val w = buf.int
+                val h = buf.int
+                if (w > 0 && w == h && w <= ICON_MAX_SIDE) w else -1
+            }
+        }
+    } catch (e: Exception) {
+        -1
+    }
 
     /** 原始像素落盘：`宽(4) 高(4) 像素(宽×高×4)`，全部小端 */
     private fun writeIcon(file: File, icon: Bitmap): Boolean {
@@ -191,12 +215,13 @@ internal data class CachedAppMeta(
  * 索引文件的纯文本编解码。
  *
  * 刻意不用 JSON 库，也不用 `android.util.Base64`：纯 Kotlin 实现，JVM 单测可以直接跑。
- * 格式：首行版本 `v1`，其后每行 `包名\t主色\t更新时间\t入口\t名字`；字段内的反斜杠、
+ * 格式：首行版本 `v2`，其后每行 `包名\t主色\t更新时间\t入口\t名字`；字段内的反斜杠、
  * 制表符、换行转义成 `\\` / `\t` / `\n` / `\r`。坏行跳过，不让一行脏数据毁掉整份缓存。
+ * v2 与 v1 字段相同，升版本号是为了让旧版 192px 缓存失效重扫（图标改按屏宽选档）。
  */
 internal object AppCacheCodec {
 
-    private const val HEADER = "v1"
+    internal const val HEADER = "v2"
 
     fun encode(apps: List<AppEntry>): String = buildString {
         append(HEADER).append('\n')

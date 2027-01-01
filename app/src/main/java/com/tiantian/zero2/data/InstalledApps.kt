@@ -39,8 +39,19 @@ data class AppEntry(
  */
 object InstalledApps {
 
-    /** 图标解码到 192×192：图标 160 放大 1.14 倍后要 182px，留一点余量 */
-    private const val ICON_PX = 192
+    /**
+     * 图标解码边长的候选档位（上限与 [AppCache] 的 `ICON_MAX_SIDE` 一致）。
+     *
+     * 早期写死 192：1080p 屏上图标显示 160px、焦点放大 1.14 后要 182px，刚好够用；
+     * 但 4K 屏同样按「屏宽 / 1920」换算，焦点态要 365px，192px 源图会被拉伸近一倍。
+     * 现在按屏幕**物理像素宽度**挑最小够用的一档，1080p 仍是 192，2K 升到 256，4K 升到 384。
+     */
+    private val ICON_SIZES = intArrayOf(192, 256, 384, 512)
+
+    /** 与 Tokens 保持一致的图标设计尺寸与焦点放大倍率 */
+    private const val DESIGN_WIDTH_PX = 1920f
+    private const val ICON_DESIGN_PX = 160f
+    private const val FOCUS_SCALE = 1.14f
 
     /** 主色抽样边长：32×32 足够代表整体色调，又不用遍历整张图 */
     private const val SAMPLE = 32
@@ -63,14 +74,16 @@ object InstalledApps {
      * 就该出现在桌面上。系统设置也是普通 launcher 应用，照常出现在这行里。
      *
      * [previous] 是上一份结果（内存里的旧列表或磁盘缓存读出来的快照）：同一个包
-     * 若 `lastUpdateTime` 没变且手上有图标，就直接复用它的图标与主色，跳过自适应图标
-     * 渲染和逐像素抽样 —— 重扫最贵的就是这两步。名字与入口每次仍从 PackageManager 取新的。
+     * 若 `lastUpdateTime` 没变且手上图标的分辨率够用，就直接复用它的图标与主色，
+     * 跳过自适应图标渲染和逐像素抽样 —— 重扫最贵的就是这两步。名字与入口每次仍从
+     * PackageManager 取新的。分辨率不够（比如从 1080p 换到 4K 屏）会重新解码。
      */
     suspend fun load(
         context: Context,
         previous: List<AppEntry> = emptyList(),
     ): List<AppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
+        val iconPx = iconSizeForScreenWidthPx(context.resources.displayMetrics.widthPixels)
         val cachedByPackage = previous.associateBy { it.packageName }
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = try {
@@ -98,7 +111,9 @@ object InstalledApps {
             val cached = cachedByPackage[pkg]
             val icon: Bitmap?
             val accent: Int
-            if (cached != null && updatedAt != 0L && cached.updatedAt == updatedAt && cached.icon != null) {
+            if (cached != null && updatedAt != 0L && cached.updatedAt == updatedAt &&
+                cached.icon != null && cached.icon.width >= iconPx && cached.icon.height >= iconPx
+            ) {
                 icon = cached.icon
                 accent = cached.accent
             } else {
@@ -107,7 +122,7 @@ object InstalledApps {
                 } catch (e: Exception) {
                     null
                 }
-                icon = drawable?.let { toBitmap(it, ICON_PX) }
+                icon = drawable?.let { toBitmap(it, iconPx) }
                 accent = accentOf(icon)
             }
 
@@ -158,28 +173,48 @@ object InstalledApps {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    /** Drawable → Bitmap。自适应图标（API 26+）直接 draw 到画布上，前后景会自己合成 */
+    /**
+     * 按屏幕物理宽度挑图标解码边长：覆盖「160 设计 px × 焦点放大 1.14」所需的物理像素，
+     * 取最小够用的一档；小屏不低于 192，超宽屏封顶 512。纯函数，供单测钉住档位。
+     */
+    internal fun iconSizeForScreenWidthPx(widthPx: Int): Int {
+        if (widthPx <= 0) return ICON_SIZES.first()
+        val needed = ICON_DESIGN_PX * (widthPx / DESIGN_WIDTH_PX) * FOCUS_SCALE
+        return ICON_SIZES.firstOrNull { it >= needed } ?: ICON_SIZES.last()
+    }
+
+    /**
+     * Drawable → Bitmap。统一走 [Drawable.draw]：自适应图标（API 26+）会自己合成前后景，
+     * `BitmapDrawable` 也会按自身 density 缩放后再画，比直接取 `drawable.bitmap` 原始像素更准。
+     */
     private fun toBitmap(drawable: Drawable, size: Int): Bitmap? {
-        if (drawable is BitmapDrawable) {
-            val src = drawable.bitmap
-            if (src != null && !src.isRecycled) {
-                if (src.width == size && src.height == size) return src
-                return try {
-                    Bitmap.createScaledBitmap(src, size, size, true)
-                } catch (e: Exception) {
-                    src
-                }
-            }
+        val bitmap = try {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        } catch (e: Exception) {
+            return null
+        } catch (e: OutOfMemoryError) {
+            return null
         }
         return try {
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, size, size)
             drawable.draw(canvas)
             bitmap
         } catch (e: Exception) {
+            // 少数配置（如 hardware bitmap）不能画到软件画布，退回原始像素缩放
+            bitmap.recycle()
+            if (drawable is BitmapDrawable) {
+                val src = drawable.bitmap
+                if (src != null && !src.isRecycled) {
+                    try {
+                        return Bitmap.createScaledBitmap(src, size, size, true)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
             null
         } catch (e: OutOfMemoryError) {
+            bitmap.recycle()
             null
         }
     }

@@ -60,13 +60,14 @@ The first build downloads the Compose dependencies and will feel slow. `compileS
 ./gradlew :app:testDebugUnitTest
 ```
 
-Seven unit tests pin down the invariants most likely to break silently:
+Eight unit tests pin down the invariants most likely to break silently:
 
 - `BackdropArtTest` — the stop sequence, the signature and the rendered pixels are a function of the colour multiset only, independent of input order; adding or removing one app must change the signature.
 - `TokensTest` — `Tokens.forScreenWidthDp` produces token-for-token the same values as the old hardcoded `1.5` at 1080p @ 240dpi.
 - `BatteryTest` — the "device really has a battery" check: a real phone (reporting a plausible battery voltage) passes, a plugged-in box faking `present=true` with a non-zero board temperature is rejected, and a kernel `/sys/class/power_supply` with no battery type hides the indicator.
 - `EmptyStateTest` — the loading wave and ellipsis phases: peak / fall keyframes land where they should and every phase stays inside its range.
-- `AppCacheCodecTest` — the app-cache index codec: field-for-field round trips (including escaped characters), with bad lines and wrong headers skipped.
+- `AppCacheCodecTest` — the app-cache index codec: field-for-field round trips (including escaped characters), with bad lines and wrong headers (including the old v1 header) skipped.
+- `IconSizingTest` — icon decode tiers: picks the smallest sufficient size from 192 / 256 / 384 / 512 based on physical screen width, covering the 1.14× focus scale.
 - `VersionLineTest` — the footer copy: the bottom-right version line carries no debug suffix; the bottom-left DEBUG line reads `DEBUG 模式 IP：x.x.x.x`, falls back to `未连接` when offline, and styles its two halves separately.
 - `LocalIpTest` — how the DEBUG-line IP is picked: Wi-Fi / Ethernet beat cellular and tunnels, site-local addresses get an extra tier, loopback and link-local are skipped.
 
@@ -95,8 +96,11 @@ You can also open the app on the TV and choose "Always" when prompted.
 | `MENU` | Open the action menu for the focused app |
 | Mouse hover / click | Focus / launch the app |
 | Mouse right-click / long-press | Open the action menu |
+| Touch swipe left / right | The track follows the finger and snaps to the neighbouring app on release; up to 3 tiles per swipe, less than half a tile does not count |
+| Touch tap | Launch the app; with the action menu open, tap a pill to act or tap anywhere else to dismiss |
+| Touch long-press on an app | Slight press-in feedback, then opens the action menu |
 
-The action menu is a per-app context menu reachable from four places: the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The app row drops its highlight while it is open, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
+The action menu is a per-app context menu reachable from the `MENU` key, a long-press of `OK` on the remote, a right-click, or a mouse / touch long-press. It offers hide, uninstall, and a trailing "Show hidden" entry that lists hidden apps for restoring. The order of the tiles is never chosen by hand — it is simply the usage ranking. **It is a band across the top of the screen**, not a dropdown hanging off the pointer: a TV has no mouse, the eye rests on the upper part of the picture, and the remote only has a d-pad — so the actions sit in a row and are picked with left / right, while `↑` / `↓` / `MENU` / back close it; a touch tap outside or on another tile dismisses it too. The band has **no backdrop** — the wallpaper shows through unchanged, and legibility comes from the pills' own faint black fill plus a text shadow on the title. The app row drops its highlight while it is open, so exactly one control is focused at a time. The hidden set is stored in `SharedPreferences` (`zero2_prefs`) and survives a restart; hiding changes the visible set, so a background repaint is expected. Uninstall goes through `ACTION_DELETE` and lets the system show its confirmation — the launcher never silently removes another package.
 
 A battery icon and percentage appear in the top-right corner when the device really has a battery (red at ≤15%); a box without one shows nothing and reserves no space. The check does not trust `present` alone: it requires a plausible battery voltage and checks the kernel `/sys/class/power_supply` for a battery type (falling back to the broadcast when the directory is unreadable). Temperature is not evidence — a plugged-in box also reports a non-zero board temperature, so `present=true` with zero voltage is rejected. It is read-only, never takes focus, and hides while the action bar is open.
 
@@ -104,7 +108,7 @@ System settings has no dedicated entry: it is an ordinary tile in the app row (A
 
 When there is not a single launchable app, the empty state takes over: while the initial scan runs, four white blocks rise and fall in a wave, the name bar pulses and the ellipsis blinks; once the scan finishes empty it settles into a static "seed" (dashed box + four white blocks + name placeholder bar) with copy underneath. **The empty list has no looping animation at all** — a still screen that keeps moving reads as still loading.
 
-The app list is cached on disk (`filesDir/app_cache/`: an `index.txt` index plus `icons/<pkg>.bin` raw ARGB pixels). A cold start synchronously reads the snapshot before `setContent`, so the very first frame is already the populated desktop; the full scan on `onResume` then corrects it, reusing icon and accent whenever `lastUpdateTime` has not changed and rewriting the cache atomically only when something really changed. A `BOOT_COMPLETED` receiver pre-warms the cache in the background after boot (`BootReceiver`, `goAsync`), so even after the process was reclaimed the first launch reads a fresh snapshot. Icons are stored as raw pixels rather than PNG: the cold start decodes them synchronously on the main thread, and a dozen PNG decodes cost nearly a second on old hardware, while raw pixels are just one `createBitmap` copy.
+The app list is cached on disk (`filesDir/app_cache/`: an `index.txt` index plus `icons/<pkg>.bin` raw ARGB pixels). A cold start synchronously reads the snapshot before `setContent`, so the very first frame is already the populated desktop; the full scan on `onResume` then corrects it, reusing icon and accent whenever `lastUpdateTime` has not changed and the cached icon is sharp enough, rewriting the cache atomically only when something really changed; the index header is now `v2`, so old 192px caches invalidate and rescan automatically. A `BOOT_COMPLETED` receiver pre-warms the cache in the background after boot (`BootReceiver`, `goAsync`), so even after the process was reclaimed the first launch reads a fresh snapshot. Icons are stored as raw pixels rather than PNG: the cold start decodes them synchronously on the main thread, and a dozen PNG decodes cost nearly a second on old hardware, while raw pixels are just one `createBitmap` copy. Icons are decoded at 192 / 256 / 384 / 512 square according to physical screen width (192 at 1080p, 384 at 4K), rendered uniformly through `Drawable.draw` so adaptive icons composite their own layers and low-density bitmaps respect their density; older, smaller cached icons are rewritten on rescan.
 
 The edge fades only appear on the side you can still scroll toward — at the far left, the left scrim disappears instead of leaving a dead black bar.
 
@@ -218,7 +222,7 @@ zero2/
 │       │           ├── BatteryIndicator.kt# top-right battery icon + percentage
 │       │           └── Frecency.kt        # ordering (14-day half-life)
 │       ├── debug/AndroidManifest.xml # debug only: INTERNET permission for the DEBUG-line NIC read
-│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / VersionLineTest / LocalIpTest
+│       └── test/                # BackdropArtTest / TokensTest / BatteryTest / EmptyStateTest / AppCacheCodecTest / IconSizingTest / VersionLineTest / LocalIpTest
 ├── .github/workflows/release.yml
 ├── settings.gradle.kts          # single module
 ├── build.gradle.kts             # AGP 8.9.1 / Kotlin 2.1.10

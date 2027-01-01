@@ -510,6 +510,9 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
                 if (menuApp != null) closeMenu() else launchEntry(entry)
             },
             onContextMenu = { entry -> openMenu(entry) },
+            onSwipe = move,
+            // 操作栏打开时不跟着滑底下的应用行，先按 BACK / 点空白退出菜单
+            swipeEnabled = menuApp == null,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -529,6 +532,18 @@ private fun HomeScreen(reloadSignal: Int, initialApps: List<AppEntry>) {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = tokens.batteryEnd, top = tokens.batteryTop),
+            )
+        }
+
+        // 触屏没有 ESC / BACK 时点空白处或点别的图块关闭操作栏。
+        // 铺在应用行之上、菜单胶囊之下：点胶囊由菜单自己处理，点其它任何地方都收起菜单
+        if (menuApp != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(menuApp) {
+                        detectTapGestures(onTap = { closeMenu() })
+                    },
             )
         }
 

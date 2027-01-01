@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +25,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +55,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.tiantian.zero2.data.AppEntry
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -62,8 +71,12 @@ import kotlin.math.roundToInt
  * [focusVisible] 为 false 时（操作栏打开时）只收起焦点选框，滚动位置保持不动，
  * 让屏幕上同一时刻只有一个控件显示焦点。
  *
- * [onContextMenu] 是操作栏的入口：遥控器 MENU 键与长按 OK、鼠标右键、鼠标长按四条路
+ * [onContextMenu] 是操作栏的入口：遥控器 MENU 键与长按 OK、触屏/鼠标长按、鼠标右键
  * 都汇到这里，具体弹什么由调用方决定。
+ *
+ * 触屏支持：左右横滑跟手拖动轨道，松手按滑动距离吸附到相邻若干格（[onSwipe]）；
+ * 轻点格子打开应用，长按格子弹出操作栏。拖拽手势挂在整行外层，先让子格子的
+ * tap / long-press 有机会判定，横向位移超过触摸阈值后才由拖拽接管。
  */
 @Composable
 fun HomeRow(
@@ -72,12 +85,17 @@ fun HomeRow(
     onFocusChange: (AppEntry) -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onContextMenu: (AppEntry) -> Unit,
+    onSwipe: (Int) -> Unit,
     focusVisible: Boolean = true,
+    swipeEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (apps.isEmpty()) return
     val density = LocalDensity.current
     val tokens = LocalTokens.current
+    // 手势回调里读最新的 move()（它闭包里带着 focusIndex），别让 pointerInput 锁住旧焦点
+    val swipe by rememberUpdatedState(onSwipe)
+    val gestureScope = rememberCoroutineScope()
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val viewportPx = with(density) { maxWidth.toPx() }
@@ -105,7 +123,11 @@ fun HomeRow(
 
         // 初值就是目标值：冷启动不能从 0 滚到焦点位，那会在开机第一帧表演一段横移
         val scroll = remember { Animatable(target) }
-        LaunchedEffect(target) {
+        // 手指拖动时的即时位移；松手后归零，由 scroll 接着补完吸附动画。
+        // settleNonce 保证「已经滑到头、焦点没变」时也能弹回对齐位
+        var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+        var settleNonce by remember { mutableIntStateOf(0) }
+        LaunchedEffect(target, settleNonce) {
             scroll.animateTo(
                 targetValue = target,
                 animationSpec = tween(
@@ -115,6 +137,57 @@ fun HomeRow(
             )
         }
 
+        // 触屏横滑挂在整个视口上：手指落在图块之间的空白处也能滑；
+        // 子格子的 tap / long-press 先判定，横向位移过阈值后才由这里接管
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(cellPx, maxScroll, swipeEnabled) {
+                    var totalDrag = 0f
+                    var active = false
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            // 操作栏是模态的：它开着时不拖底下的轨道
+                            active = swipeEnabled
+                            totalDrag = 0f
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (!active) return@detectHorizontalDragGestures
+                            totalDrag += dragAmount
+                            // 跟手位移夹在可滚范围内，两端不越界
+                            dragOffsetPx = (scroll.value + dragOffsetPx + dragAmount)
+                                .coerceIn(0f, maxScroll) - scroll.value
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            if (!active) return@detectHorizontalDragGestures
+                            active = false
+                            // 一档约 0.75 个单元格；不到半档视为误触，不挪焦点
+                            val stepPx = (cellPx * 0.75f).coerceAtLeast(80f)
+                            val steps = if (abs(totalDrag) < stepPx / 2f) {
+                                0
+                            } else {
+                                (abs(totalDrag) / stepPx).roundToInt().coerceIn(1, MAX_SWIPE_STEPS)
+                            }
+                            val delta = if (steps > 0 && totalDrag < 0f) steps else -steps
+                            // 先把跟手位移折进 scroll 再归零（snapTo 是 suspend，借组合作用域），
+                            // 随后焦点变化触发的动画就从松手那一帧接着走，不会跳一下
+                            gestureScope.launch {
+                                scroll.snapTo((scroll.value + dragOffsetPx).coerceIn(0f, maxScroll))
+                                dragOffsetPx = 0f
+                                // 手指向左划 → 内容左移 → 焦点向右走一格或多格
+                                if (steps > 0) swipe(delta)
+                                settleNonce++
+                            }
+                        },
+                        onDragCancel = {
+                            active = false
+                            dragOffsetPx = 0f
+                            settleNonce++
+                        },
+                    )
+                },
+        ) {
         Row(
             modifier = Modifier
                 // 轨道比屏宽时会被 requiredWidth 自己居中（它把超宽内容放在报告宽度中间，
@@ -124,7 +197,7 @@ fun HomeRow(
                 .align(Alignment.TopStart)
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .offset {
-                    IntOffset(-scroll.value.roundToInt(), rowTopPx.roundToInt())
+                    IntOffset(-(scroll.value + dragOffsetPx).roundToInt(), rowTopPx.roundToInt())
                 }
                 // 必须用 requiredWidth：普通 width 会被父 BoxWithConstraints 的 maxWidth
                 // （屏宽）夹住，轨道只剩一屏宽，超出屏幕的图块会被 Row 压成 0 宽 —— 应用超过
@@ -185,6 +258,7 @@ fun HomeRow(
                     ),
                 ),
         )
+        }
     }
 }
 
@@ -212,6 +286,14 @@ private fun AppCell(
         animationSpec = tween(durationMillis = 160),
         label = "cellPlate",
     )
+    // 触屏按下的轻微回弹：让「长按弹菜单」在手指按住时有可见反馈，
+    // 不另造光晕，沿用同一套缩放语言
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) PRESS_SCALE else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "cellPress",
+    )
 
     val iconImage = remember(app.icon) { app.icon?.asImageBitmap() }
     val plate = remember(app.accent) { BackdropArt.plateOf(app.accent) }
@@ -222,8 +304,8 @@ private fun AppCell(
             .height(tokens.cellHeight)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale * pressScale
+                scaleY = scale * pressScale
             }
             // 鼠标右键：放在 tap 手势之前，先把 Secondary 的 Press 消费掉，
             // 免得松手时被判成一次 onTap（右键等于「打开应用」就糟了）
@@ -241,9 +323,14 @@ private fun AppCell(
             .pointerInput(app.packageName) {
                 detectTapGestures(
                     onTap = { onClick() },
-                    // 鼠标长按等同右键。遥控器长按 OK 不产生指针事件，走的是
+                    // 触屏 / 鼠标长按等同右键。遥控器长按 OK 不产生指针事件，走的是
                     // MainActivity 里的按键计时器，和 MENU 键汇到同一个 openMenu。
                     onLongPress = { onContextMenu() },
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
                 )
             }
             // 鼠标悬停即聚焦（评审时不必记按键也能走一遍；遥控器不走这条路）
@@ -309,3 +396,9 @@ private fun AppCell(
 
 /** 轨道滚动时长，与原型 `.track` 的 `transform .36s` 对齐 */
 private const val SCROLL_MS = 360
+
+/** 一次横滑最多跨几格，避免长距离甩动一下跳过太多应用 */
+private const val MAX_SWIPE_STEPS = 3
+
+/** 手指按住时的缩小比例 */
+private const val PRESS_SCALE = 0.96f

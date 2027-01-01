@@ -54,7 +54,7 @@ class AppCacheCodecTest {
         assertEquals(0, AppCacheCodec.decode("").size)
         assertEquals(0, AppCacheCodec.decode("garbage\nfoo\t1\t2\t3\t4").size)
         val ok = AppCacheCodec.decode(
-            "v1\n" +
+            "v2\n" +
                 "badline\n" +
                 "com.x\t5\t6\tAct\tX\n" +
                 "\t1\t2\t3\t4\n" +
@@ -62,12 +62,14 @@ class AppCacheCodecTest {
         )
         assertEquals(1, ok.size)
         assertEquals("com.x", ok[0].packageName)
+        // 旧版 v1 缓存必须失效，好让 192px 图标按新分辨率重扫
+        assertEquals(0, AppCacheCodec.decode("v1\ncom.x\t5\t6\tAct\tX\n").size)
     }
 
     @Test
     fun empty_list_encodes_to_header_only() {
         val text = AppCacheCodec.encode(emptyList())
-        assertEquals("v1\n", text)
+        assertEquals("v2\n", text)
         assertEquals(0, AppCacheCodec.decode(text).size)
     }
 }
